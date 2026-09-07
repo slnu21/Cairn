@@ -1,12 +1,12 @@
 /**
- * v0.2 점검판. 아직 흐름 지도가 아니라 계산을 눈으로 확인하는 표다.
+ * 앱 셸 — 문서 상태, 파일 동작, 화면 전환.
  *
  * 화면은 `core` 를 읽기만 하고 파일 접근은 전부 `io/fileAdapter()` 를 지난다.
- * Tauri 를 띄우지 않아도 이 화면 전체가 브라우저에서 그대로 돌아야 한다.
+ * Tauri 를 띄우지 않아도 이 전체가 브라우저에서 그대로 돌아야 한다.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { coverage, undecidedRows } from "./core/coverage";
+import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE } from "./core/fixtures/equipmentIntro";
@@ -20,39 +20,21 @@ import {
   toFileName,
   type RecentEntry,
 } from "./io";
+import { FlowMap } from "./view/flow/FlowMap";
+import { Inspector } from "./view/flow/Inspector";
+import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
+import { TablePanel } from "./view/TablePanel";
+import { FONT, T } from "./view/theme";
 
 const AUTOSAVE_DELAY_MS = 2000;
 
-const ink = "#111A23";
-const ink2 = "#4C5A67";
-const ink3 = "#7F8D9B";
-const crit = "#B3402F";
-const rule = "#D4DAE1";
-const ruleFaint = "#EFF2F5";
-
-const cell: React.CSSProperties = {
-  padding: "5px 10px",
-  borderBottom: `1px solid ${ruleFaint}`,
-  whiteSpace: "nowrap",
-};
-const head: React.CSSProperties = {
-  ...cell,
-  textAlign: "left",
-  color: ink2,
-  fontSize: 11.5,
-  fontWeight: 600,
-  borderBottom: `1px solid ${rule}`,
-  background: "#F6F8FA",
-  position: "sticky",
-  top: 0,
-};
 const button: React.CSSProperties = {
-  border: `1px solid ${rule}`,
+  border: `1px solid ${T.rule}`,
   borderRadius: 5,
-  background: "#fff",
+  background: T.surface,
   padding: "5px 11px",
   fontSize: 12.5,
-  color: ink2,
+  color: T.ink2,
   cursor: "pointer",
 };
 
@@ -64,25 +46,28 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [note, setNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
+  const [view, setView] = useState<"flow" | "table">("flow");
+  const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showUndecided, setShowUndecided] = useState(true);
+  const [criticalOnly, setCriticalOnly] = useState(false);
   const busy = useRef(false);
+  const today = useMemo(() => todayLocal(), []);
 
   useEffect(() => {
     void adapter.readRecent().then(setRecent);
   }, [adapter]);
 
-  const result = useMemo(() => schedule(doc, { today: todayLocal() }), [doc]);
+  const result = useMemo(() => schedule(doc, { today }), [doc, today]);
   const cov = useMemo(() => coverage(doc, EQUIPMENT_INTRO_TEMPLATE), [doc]);
-  const phaseName = new Map(doc.phases.map((p) => [p.id, p.name]));
-  const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
-  const activityName = new Map(doc.activities.map((a) => [a.id, a.name]));
 
   const remember = useCallback(
     async (filePath: string, fileName: string) => {
-      const next = pushRecent(recent, { path: filePath, name: fileName, openedAt: todayLocal() });
+      const next = pushRecent(recent, { path: filePath, name: fileName, openedAt: today });
       setRecent(next);
       await adapter.writeRecent(next);
     },
-    [adapter, recent],
+    [adapter, recent, today],
   );
 
   const load = useCallback(
@@ -92,6 +77,7 @@ export function App() {
       setPath(filePath);
       setName(fileName);
       setDirty(false);
+      setSelectedId(null);
       setNote({ kind: "ok", text: `${fileName} 을(를) 열었다` });
       void remember(filePath, fileName);
     },
@@ -159,7 +145,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dirty, path, doc, doSave]);
 
-  // 브라우저의 date 입력은 타이핑 도중 "20260-07-06"(5자리 연도)이나 빈 문자열을 내보낸다.
+  // 브라우저 date 입력은 타이핑 도중 "20260-07-06" 이나 빈 문자열을 내보낸다.
   // 그대로 넘기면 스케줄러가 던지고 화면이 죽는다. 완성된 날짜만 받는다.
   const setStart = (start: string) => {
     if (!isPlainDate(start)) return;
@@ -172,23 +158,32 @@ export function App() {
     setPath(null);
     setName("예시 프로젝트 (저장 안 됨)");
     setDirty(false);
+    setSelectedId(null);
     setNote(null);
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const lateCount = result.alerts.filter((a) => a.kind === "late").length;
+
   return (
-    <main
-      style={{
-        font: '13.5px/1.5 "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", sans-serif',
-        fontVariantNumeric: "tabular-nums",
-        color: ink,
-        background: "#EDF0F3",
-        minHeight: "100vh",
-        padding: "16px 24px 60px",
-      }}
-    >
-      <header style={{ marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 12, color: ink3 }}>Cairn v0.2 · 점검판</span>
+    <main style={{ font: `13.5px/1.5 ${FONT}`, fontVariantNumeric: "tabular-nums", color: T.ink, background: T.paper, height: "100vh", display: "flex", flexDirection: "column" }}>
+      <header style={{ padding: "10px 20px 0", background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>Cairn</span>
+          <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.015em" }}>
+            {doc.project.name}
+          </span>
+          {dirty && <span style={{ color: T.critical, fontSize: 12 }}>● 저장 안 됨</span>}
+          <span style={{ fontSize: 11.5, color: T.ink3 }}>
+            {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
+          </span>
           <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
             <button style={button} onClick={reset}>예시로 시작</button>
             <button style={button} onClick={() => void doOpen()}>열기</button>
@@ -197,57 +192,109 @@ export function App() {
           </span>
         </div>
 
-        <h1 style={{ fontSize: 20, margin: "6px 0 2px", letterSpacing: "-0.02em" }}>
-          {doc.project.name}
-          {dirty && <span style={{ color: crit, fontSize: 13, marginLeft: 8 }}>● 저장 안 됨</span>}
-        </h1>
-        <div style={{ fontSize: 12, color: ink3, marginBottom: 8 }}>
-          {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"} 모드
-          {path && dirty ? " · 2초 뒤 자동 저장" : ""}
-        </div>
-
-        <div style={{ display: "flex", gap: 22, color: ink2, fontSize: 12.5, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 20, alignItems: "center", fontSize: 12.5, color: T.ink2, margin: "8px 0", flexWrap: "wrap" }}>
           <label style={{ display: "flex", gap: 7, alignItems: "center" }}>
             시작일
             <input
               type="date"
               value={doc.project.anchor.start}
               onChange={(e) => setStart(e.target.value)}
-              style={{ border: `1px solid ${rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit" }}
+              style={{ border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit" }}
             />
           </label>
           <span>종료 {result.projectFinish}</span>
-          <span>임계경로 <b style={{ color: crit }}>{result.criticalPath.length}</b>건</span>
-          <span>미결정 <b style={{ color: crit }}>{cov.undecided}</b>건</span>
-          <span>채택 {cov.adopted} · 해당없음 {cov.na} · 전체 {cov.total}</span>
+          <span>임계경로 <b style={{ color: T.critical }}>{result.criticalPath.length}</b>건</span>
+          <span>미결정 <b style={{ color: T.critical }}>{cov.undecided}</b>건</span>
+          {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
+          {recent.length > 0 && (
+            <span style={{ display: "flex", gap: 6, alignItems: "center", color: T.ink3, fontSize: 11.5 }}>
+              최근:
+              {recent.slice(0, 3).map((r) => (
+                <button key={r.path} onClick={() => void doOpenRecent(r)} style={{ ...button, padding: "2px 8px", fontSize: 11.5 }} title={r.path}>
+                  {r.name}
+                </button>
+              ))}
+            </span>
+          )}
         </div>
 
-        {recent.length > 0 && (
-          <div style={{ marginTop: 8, fontSize: 12, color: ink3, display: "flex", gap: 8, flexWrap: "wrap" }}>
-            최근:
-            {recent.slice(0, 5).map((r) => (
+        <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+          <nav style={{ display: "flex", gap: 2 }} role="tablist">
+            {(["flow", "table"] as const).map((v) => (
               <button
-                key={r.path}
-                onClick={() => void doOpenRecent(r)}
-                style={{ ...button, padding: "2px 8px", fontSize: 11.5 }}
-                title={r.path}
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                style={{
+                  padding: "8px 14px 7px",
+                  border: "none",
+                  borderBottom: `2px solid ${view === v ? "#2B5FA8" : "transparent"}`,
+                  background: "none",
+                  font: "inherit",
+                  fontWeight: view === v ? 600 : 400,
+                  color: view === v ? T.ink : T.ink2,
+                  cursor: "pointer",
+                }}
               >
-                {r.name}
+                {v === "flow" ? "흐름" : "점검판"}
+                <small style={{ color: T.ink3, fontSize: 11, marginLeft: 6 }}>
+                  {v === "flow" ? "Flow" : "Table"}
+                </small>
               </button>
             ))}
-          </div>
-        )}
+          </nav>
+
+          {view === "flow" && (
+            <>
+              <span style={{ display: "flex" }}>
+                {ZOOM_LEVELS.map((z, i) => (
+                  <button
+                    key={z.id}
+                    aria-pressed={zoom.id === z.id}
+                    onClick={() => setZoom(z)}
+                    style={{
+                      border: `1px solid ${T.rule}`,
+                      borderLeft: i === 0 ? `1px solid ${T.rule}` : "none",
+                      borderRadius: i === 0 ? "5px 0 0 5px" : i === ZOOM_LEVELS.length - 1 ? "0 5px 5px 0" : 0,
+                      background: zoom.id === z.id ? "#2B5FA8" : T.surface,
+                      color: zoom.id === z.id ? "#fff" : T.ink2,
+                      padding: "3px 10px",
+                      font: "inherit",
+                      fontSize: 12,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {z.label}
+                  </button>
+                ))}
+              </span>
+              <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
+                임계경로만
+              </label>
+              <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
+                미결정 표시
+              </label>
+              <span style={{ marginLeft: "auto", display: "flex", gap: 14, fontSize: 11.5, color: T.ink2, alignItems: "center" }}>
+                <span><i style={legendLine(T.critical)} />임계경로</span>
+                <span><i style={legendLine(T.ghost, "dashed")} />총여유</span>
+              </span>
+            </>
+          )}
+        </div>
 
         {note && (
           <div
             style={{
-              marginTop: 10,
-              padding: "8px 12px",
+              margin: "0 0 10px",
+              padding: "7px 11px",
               borderRadius: 6,
               fontSize: 12.5,
               background: note.kind === "ok" ? "#F1F8F4" : "#FCF3F1",
               border: `1px solid ${note.kind === "ok" ? "#BEDCC9" : "#E8C9C4"}`,
-              color: note.kind === "ok" ? "#2E7D51" : crit,
+              color: note.kind === "ok" ? T.ok : T.critical,
               whiteSpace: "pre-wrap",
             }}
           >
@@ -256,118 +303,34 @@ export function App() {
         )}
       </header>
 
-      {result.alerts.length > 0 && (
-        <section style={{ marginBottom: 14 }}>
-          <h2 style={{ fontSize: 13, margin: "0 0 6px", color: ink2 }}>경보</h2>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
-            {result.alerts.map((a, i) => (
-              <li key={i} style={{ color: a.kind === "cycle" ? crit : ink2 }}>
-                {a.kind === "cycle" && `순환 의존: ${a.activityIds.join(" → ")}`}
-                {a.kind === "late" &&
-                  `지연 — ${activityName.get(a.activityId)}: 최종 착수일을 ${a.days} 근무일 넘겼다`}
-                {a.kind === "start-soon" &&
-                  `임박 — ${activityName.get(a.activityId)}: ${a.days} 근무일 안에 착수해야 한다`}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 13, margin: "0 0 8px", color: ink2 }}>
-          일정 <span style={{ color: ink3, fontWeight: 400 }}>총여유는 근무일 단위</span>
-        </h2>
-        <div
-          style={{
-            background: "#fff",
-            border: `1px solid ${rule}`,
-            borderRadius: 7,
-            overflow: "auto",
-            maxHeight: "52vh",
-          }}
-        >
-          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
-            <thead>
-              <tr>
-                <th style={head}>단계</th>
-                <th style={head}>활동</th>
-                <th style={head}>기간</th>
-                <th style={head}>ES</th>
-                <th style={head}>EF</th>
-                <th style={head}>LS</th>
-                <th style={head}>LF</th>
-                <th style={{ ...head, textAlign: "right" }}>총여유</th>
-                <th style={head}>임계</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.order.map((id) => {
-                const a = doc.activities.find((x) => x.id === id)!;
-                const s = result.byId[id];
-                return (
-                  <tr key={id}>
-                    <td style={{ ...cell, color: ink3 }}>
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 8,
-                          height: 8,
-                          borderRadius: 2,
-                          background: phaseColor.get(a.phaseId),
-                          marginRight: 7,
-                        }}
-                      />
-                      {phaseName.get(a.phaseId)}
-                    </td>
-                    <td style={{ ...cell, fontWeight: s.critical ? 600 : 400 }}>
-                      {a.name}
-                      {a.adoption === "undecided" && (
-                        <span style={{ color: crit, marginLeft: 8, fontSize: 11 }}>미결정</span>
-                      )}
-                    </td>
-                    <td style={{ ...cell, color: ink2 }}>
-                      {a.duration}
-                      {a.basis === "calendardays" ? "일(달력)" : "일"}
-                    </td>
-                    <td style={cell}>{s.es}</td>
-                    <td style={cell}>{s.ef}</td>
-                    <td style={{ ...cell, color: ink2 }}>{s.ls}</td>
-                    <td style={{ ...cell, color: ink2 }}>{s.lf}</td>
-                    <td
-                      style={{
-                        ...cell,
-                        textAlign: "right",
-                        color: s.totalFloat < 0 ? crit : s.totalFloat === 0 ? ink : ink2,
-                        fontWeight: s.totalFloat <= 0 ? 600 : 400,
-                      }}
-                    >
-                      {s.totalFloat}
-                    </td>
-                    <td style={{ ...cell, color: crit }}>{s.critical ? "●" : ""}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
-        <h2 style={{ fontSize: 13, margin: "0 0 8px", color: ink2 }}>
-          결정하지 않은 항목{" "}
-          <span style={{ color: ink3, fontWeight: 400 }}>
-            채택하거나 제외 사유를 남길 때까지 사라지지 않는다
-          </span>
-        </h2>
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: ink2 }}>
-          {undecidedRows(cov).map((row) => (
-            <li key={row.templateItemId}>
-              <b style={{ color: ink }}>{row.name}</b> — {phaseName.get(row.phaseId)} ·{" "}
-              {row.instantiated ? "활동은 있으나 채택 여부 미정" : "프로젝트에 아직 없음"}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        {view === "flow" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 322px", height: "100%" }}>
+            <FlowMap
+              doc={doc}
+              result={result}
+              pxPerDay={zoom.pxPerDay}
+              today={today}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              showUndecided={showUndecided}
+              criticalOnly={criticalOnly}
+            />
+            <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
+          </div>
+        ) : (
+          <TablePanel doc={doc} result={result} coverage={cov} selectedId={selectedId} onSelect={setSelectedId} />
+        )}
+      </div>
     </main>
   );
 }
+
+const legendLine = (color: string, style: "solid" | "dashed" = "solid"): React.CSSProperties => ({
+  display: "inline-block",
+  width: 20,
+  height: 0,
+  borderTop: `2px ${style} ${color}`,
+  marginRight: 5,
+  verticalAlign: "middle",
+});
