@@ -18,11 +18,14 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 
 ## 시작하기
 
-*(준비 중 — v1.0에서 MSIX 설치본을 제공합니다)*
+[릴리스](https://github.com/slnu21/Cairn/releases)에서 zip을 내려받아 압축을 풀고 `Cairn.exe`를 실행하세요. 설치가 필요 없습니다.
 
-- Windows 10/11
+- Windows 10(1803+) / 11 · Microsoft Edge WebView2 런타임(Windows 11 기본 탑재)
 - 데이터는 프로젝트 파일 하나(`.cairn`)에 전부 들어갑니다. 서버도 계정도 필요 없습니다.
 - 전 과정 오프라인으로 동작합니다.
+- 저장할 때마다 `.bak1`~`.bak3`로 이전 내용을 밀어 둡니다.
+
+*(MSIX 설치본은 v1.0에서 제공합니다)*
 
 ## 주요 기능
 
@@ -71,11 +74,14 @@ One rule carries the product: every template item must be explicitly **adopted**
 
 ## Getting started
 
-*(Coming with v1.0 — an MSIX installer)*
+Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack it, run `Cairn.exe`. No installation.
 
-- Windows 10/11
+- Windows 10 (1803+) / 11 · Microsoft Edge WebView2 runtime (bundled with Windows 11)
 - One project file (`.cairn`) holds everything. No server, no account.
 - Fully offline.
+- Every save rotates the previous contents into `.bak1`–`.bak3`.
+
+*(An MSIX installer ships with v1.0.)*
 
 ## Features
 
