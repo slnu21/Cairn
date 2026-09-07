@@ -1,0 +1,34 @@
+/**
+ * 앱은 실행 환경을 모른다. 파일 접근은 전부 이 인터페이스를 지난다.
+ *
+ * 어디선가 `@tauri-apps/api` 를 직접 부르는 순간 브라우저 모드가 죽고,
+ * 브라우저 모드가 죽으면 e2e·데모·목업이 같이 죽는다.
+ */
+
+import type { RecentEntry } from "./recent";
+
+export interface OpenedFile {
+  /** 데스크톱은 실제 경로, 브라우저는 핸들 키. 저장할 때 그대로 돌려주면 된다. */
+  path: string;
+  name: string;
+  text: string;
+}
+
+export interface SaveTarget {
+  /** 이미 아는 경로. `null` 이면 "다른 이름으로 저장"이 된다. */
+  path: string | null;
+  suggestedName: string;
+}
+
+export interface FileAdapter {
+  readonly kind: "tauri" | "browser";
+  /** 사용자가 취소하면 `null`. */
+  open(): Promise<OpenedFile | null>;
+  openPath(path: string): Promise<OpenedFile>;
+  /** 사용자가 취소하면 `null`, 저장했으면 확정된 경로. */
+  save(target: SaveTarget, text: string): Promise<string | null>;
+  readRecent(): Promise<RecentEntry[]>;
+  writeRecent(list: readonly RecentEntry[]): Promise<void>;
+}
+
+export const CAIRN_FILTER = { name: "Cairn 프로젝트", extensions: ["cairn"] };

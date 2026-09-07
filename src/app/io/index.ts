@@ -1,0 +1,23 @@
+/**
+ * 실행 환경 판정은 **여기 한 곳에서만** 한다.
+ * 두 군데 이상에서 하면 언젠가 갈라지고, 갈라지면 브라우저 모드가 조용히 죽는다.
+ */
+
+import { createBrowserAdapter } from "./browserFs";
+import type { FileAdapter } from "./FileAdapter";
+import { createTauriAdapter } from "./tauriFs";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+let cached: FileAdapter | null = null;
+
+export function fileAdapter(): FileAdapter {
+  if (!cached) cached = isTauriRuntime() ? createTauriAdapter() : createBrowserAdapter();
+  return cached;
+}
+
+export type { FileAdapter, OpenedFile, SaveTarget } from "./FileAdapter";
+export { CAIRN_EXTENSION, parseDoc, serializeDoc, toFileName } from "./serialize";
+export { pushRecent, removeRecent, RECENT_LIMIT, type RecentEntry } from "./recent";

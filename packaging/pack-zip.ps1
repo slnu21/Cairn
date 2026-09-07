@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Cairn 포터블 zip 생성.
 
