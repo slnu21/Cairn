@@ -114,6 +114,28 @@ describe("설비 도입 프로젝트", () => {
   it("사이클이 없다", () => {
     expect(r.cycles).toEqual([]);
   });
+
+  it("시작일을 바꾸면 전체가 따라 움직인다 — 파생값을 저장하지 않는 이유다", () => {
+    const later = {
+      ...EQUIPMENT_INTRO_DOC,
+      project: { ...EQUIPMENT_INTRO_DOC.project, anchor: { start: "2026-07-13" } },
+    };
+    const shifted = schedule(later);
+    expect(shifted.byId.A1.es).toBe("2026-07-13"); // 한 주 뒤
+    expect(shifted.byId.A1.ef).toBe("2026-07-17");
+    expect(shifted.projectFinish).not.toBe(r.projectFinish);
+    // 여유 구조는 그대로다 — 전체가 통째로 밀렸을 뿐이다
+    expect(shifted.byId.C2.totalFloat).toBe(r.byId.C2.totalFloat);
+    expect(shifted.criticalPath).toEqual(r.criticalPath);
+  });
+
+  it("시작일이 주말이면 다음 근무일로 스냅한다", () => {
+    const weekend = {
+      ...EQUIPMENT_INTRO_DOC,
+      project: { ...EQUIPMENT_INTRO_DOC.project, anchor: { start: "2026-07-11" } }, // 토
+    };
+    expect(schedule(weekend).projectStart).toBe("2026-07-13"); // 월
+  });
 });
 
 // ── 관계 유형 ──────────────────────────────────────────────────────────────
