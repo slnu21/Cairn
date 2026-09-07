@@ -13,6 +13,8 @@ dist/
 # === rust / tauri ===
 src/src-tauri/target/
 src/src-tauri/gen/
+# target 경로는 머신마다 다르다 (D: 로 뺀다 — docs/pitfalls.md)
+src/src-tauri/.cargo/
 
 # === 배포 ===
 *.msix

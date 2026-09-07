@@ -1,0 +1,31 @@
+[package]
+name = "cairn"
+version = "0.1.0"
+description = "프로젝트를 업무 프레임워크로 관리하는 계획 도구"
+authors = ["slnu21"]
+license = "MIT"
+repository = "https://github.com/slnu21/Cairn"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "cairn_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.11.3", features = [] }
+tauri-plugin-log = "2"
+
+[profile.release]
+# 릴리스 아티팩트를 작게 — 계획 도구라 실행 속도보다 배포 크기가 중요하다
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
