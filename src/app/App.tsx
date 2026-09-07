@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { attention } from "./core/attention";
 import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
@@ -25,8 +26,19 @@ import { Inspector } from "./view/flow/Inspector";
 import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
 import { TablePanel } from "./view/TablePanel";
 import { FONT, T } from "./view/theme";
+import { Timeline } from "./view/timeline/Timeline";
+import { TodayPanel } from "./view/today/TodayPanel";
 
 const AUTOSAVE_DELAY_MS = 2000;
+
+type ViewId = "today" | "flow" | "timeline" | "table";
+
+const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = [
+  { id: "today", ko: "오늘", en: "Today" },
+  { id: "flow", ko: "흐름", en: "Flow" },
+  { id: "timeline", ko: "타임라인", en: "Timeline" },
+  { id: "table", ko: "점검판", en: "Table" },
+];
 
 const button: React.CSSProperties = {
   border: `1px solid ${T.rule}`,
@@ -46,7 +58,7 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [note, setNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
-  const [view, setView] = useState<"flow" | "table">("flow");
+  const [view, setView] = useState<ViewId>("flow");
   const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showUndecided, setShowUndecided] = useState(true);
@@ -60,6 +72,10 @@ export function App() {
 
   const result = useMemo(() => schedule(doc, { today }), [doc, today]);
   const cov = useMemo(() => coverage(doc, EQUIPMENT_INTRO_TEMPLATE), [doc]);
+  const attentionItems = useMemo(
+    () => attention({ doc, result, coverage: cov, today }),
+    [doc, result, cov, today],
+  );
 
   const remember = useCallback(
     async (filePath: string, fileName: string) => {
@@ -220,32 +236,33 @@ export function App() {
 
         <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
           <nav style={{ display: "flex", gap: 2 }} role="tablist">
-            {(["flow", "table"] as const).map((v) => (
+            {VIEWS.map((v) => (
               <button
-                key={v}
+                key={v.id}
                 role="tab"
-                aria-selected={view === v}
-                onClick={() => setView(v)}
+                aria-selected={view === v.id}
+                onClick={() => setView(v.id)}
                 style={{
                   padding: "8px 14px 7px",
                   border: "none",
-                  borderBottom: `2px solid ${view === v ? "#2B5FA8" : "transparent"}`,
+                  borderBottom: `2px solid ${view === v.id ? "#2B5FA8" : "transparent"}`,
                   background: "none",
                   font: "inherit",
-                  fontWeight: view === v ? 600 : 400,
-                  color: view === v ? T.ink : T.ink2,
+                  fontWeight: view === v.id ? 600 : 400,
+                  color: view === v.id ? T.ink : T.ink2,
                   cursor: "pointer",
                 }}
               >
-                {v === "flow" ? "흐름" : "점검판"}
-                <small style={{ color: T.ink3, fontSize: 11, marginLeft: 6 }}>
-                  {v === "flow" ? "Flow" : "Table"}
-                </small>
+                {v.ko}
+                <small style={{ color: T.ink3, fontSize: 11, marginLeft: 6 }}>{v.en}</small>
+                {v.id === "today" && attentionItems.some((i) => i.severity === 3) && (
+                  <span style={{ color: T.critical, marginLeft: 5 }}>●</span>
+                )}
               </button>
             ))}
           </nav>
 
-          {view === "flow" && (
+          {(view === "flow" || view === "timeline") && (
             <>
               <span style={{ display: "flex" }}>
                 {ZOOM_LEVELS.map((z, i) => (
@@ -269,14 +286,18 @@ export function App() {
                   </button>
                 ))}
               </span>
-              <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
-                <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
-                임계경로만
-              </label>
-              <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
-                <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
-                미결정 표시
-              </label>
+              {view === "flow" && (
+                <>
+                  <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                    <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
+                    임계경로만
+                  </label>
+                  <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
+                    <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
+                    미결정 표시
+                  </label>
+                </>
+              )}
               <span style={{ marginLeft: "auto", display: "flex", gap: 14, fontSize: 11.5, color: T.ink2, alignItems: "center" }}>
                 <span><i style={legendLine(T.critical)} />임계경로</span>
                 <span><i style={legendLine(T.ghost, "dashed")} />총여유</span>
@@ -304,7 +325,19 @@ export function App() {
       </header>
 
       <div style={{ flex: 1, minHeight: 0 }}>
-        {view === "flow" ? (
+        {view === "today" && (
+          <TodayPanel
+            doc={doc}
+            result={result}
+            coverage={cov}
+            items={attentionItems}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setView("flow");
+            }}
+          />
+        )}
+        {view === "flow" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 322px", height: "100%" }}>
             <FlowMap
               doc={doc}
@@ -318,7 +351,21 @@ export function App() {
             />
             <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
-        ) : (
+        )}
+        {view === "timeline" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 322px", height: "100%" }}>
+            <Timeline
+              doc={doc}
+              result={result}
+              pxPerDay={zoom.pxPerDay}
+              today={today}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+            />
+            <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
+          </div>
+        )}
+        {view === "table" && (
           <TablePanel doc={doc} result={result} coverage={cov} selectedId={selectedId} onSelect={setSelectedId} />
         )}
       </div>
