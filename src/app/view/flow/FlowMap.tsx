@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { formatShort, type PlainDate } from "../../core/date";
+import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
 import type { ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
@@ -30,6 +31,8 @@ export interface FlowMapProps {
 
 const NAME_SIZE = 12.2;
 const META_SIZE = 10.6;
+/** 게이트 레인 높이. 월 눈금 아래, 단계 띠 위. */
+const GATE_LANE = 46;
 
 export function FlowMap(props: FlowMapProps) {
   const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly } = props;
@@ -53,14 +56,15 @@ export function FlowMap(props: FlowMapProps) {
       activities,
       scheduleById: result.byId,
       scale,
-      topOffset: HEADER_HEIGHT,
+      topOffset: HEADER_HEIGHT + GATE_LANE,
     });
 
     const edges = doc.links.filter((l) => layout.nodes[l.from] && layout.nodes[l.to]);
-    return { scale, layout, edges, critical };
+    const gates = allGateStatuses(doc).filter((g) => result.byId[g.activityId]);
+    return { scale, layout, edges, critical, gates };
   }, [doc, result, pxPerDay, showUndecided, criticalOnly]);
 
-  const { scale, layout, edges, critical } = view;
+  const { scale, layout, edges, critical, gates } = view;
 
   // 처음 한 번만 오늘 근처로 스크롤한다. 확대를 바꿀 때마다 튀면 성가시다.
   useEffect(() => {
@@ -108,7 +112,20 @@ export function FlowMap(props: FlowMapProps) {
             borderRight: `1px solid ${T.rule}`,
           }}
         >
-          <div style={{ height: HEADER_HEIGHT, borderBottom: `1px solid ${T.ruleSoft}` }} />
+          <div
+            style={{
+              height: HEADER_HEIGHT + GATE_LANE,
+              borderBottom: `1px solid ${T.ruleSoft}`,
+              padding: "0 12px",
+              display: "flex",
+              alignItems: "flex-end",
+              paddingBottom: 8,
+              fontSize: 11,
+              color: T.ink3,
+            }}
+          >
+            게이트
+          </div>
           {layout.bands.map((band) => {
             const phase = doc.phases.find((p) => p.id === band.phaseId)!;
             const inPhase = doc.activities.filter(
@@ -202,8 +219,49 @@ export function FlowMap(props: FlowMapProps) {
             </g>
           ))}
           {weekTicks(scale).map((x) => (
-            <line key={x} x1={x} y1={HEADER_HEIGHT} x2={x} y2={layout.height} stroke="#F1F4F7" />
+            <line key={x} x1={x} y1={HEADER_HEIGHT + GATE_LANE} x2={x} y2={layout.height} stroke="#F1F4F7" />
           ))}
+
+          {/* 게이트 레인 — 다이아몬드에서 아래로 안내선이 내려가 어느 활동을 가로지르는지 보인다 */}
+          {gates.map((gate) => {
+            const s = result.byId[gate.activityId];
+            const x = scale.x(s.ef);
+            const color = gate.passable ? T.ok : T.critical;
+            const name = activityById.get(gate.activityId)?.name ?? gate.activityId;
+            return (
+              <g key={gate.activityId} style={{ cursor: "pointer" }} onClick={() => onSelect(gate.activityId)}>
+                <title>
+                  {name} 게이트 · {gate.passable ? "조건 충족" : `조건 ${gate.met}/${gate.total}`}
+                </title>
+                <line
+                  x1={x}
+                  y1={HEADER_HEIGHT + 30}
+                  x2={x}
+                  y2={layout.height}
+                  stroke={color}
+                  strokeWidth={1}
+                  strokeDasharray="2 5"
+                  opacity={0.45}
+                />
+                <rect
+                  x={x - 6}
+                  y={HEADER_HEIGHT + 6}
+                  width={12}
+                  height={12}
+                  transform={`rotate(45 ${x} ${HEADER_HEIGHT + 12})`}
+                  fill={gate.passable ? color : T.surface}
+                  stroke={color}
+                  strokeWidth={1.6}
+                />
+                <text x={x + 11} y={HEADER_HEIGHT + 11} fontSize={11.5} fontWeight={600} fill={T.ink}>
+                  {clipText(name, 160, 11.5)}
+                </text>
+                <text x={x + 11} y={HEADER_HEIGHT + 24} fontSize={10.5} fill={color}>
+                  {formatShort(s.ef)} · {gate.passable ? "조건 충족" : `조건 ${gate.met}/${gate.total}`}
+                </text>
+              </g>
+            );
+          })}
 
           {/* 단계 띠 */}
           {layout.bands.map((band) => (
@@ -225,7 +283,13 @@ export function FlowMap(props: FlowMapProps) {
               />
             </g>
           ))}
-          <line x1={0} y1={HEADER_HEIGHT} x2={scale.width} y2={HEADER_HEIGHT} stroke={T.rule} />
+          <line
+            x1={0}
+            y1={HEADER_HEIGHT + GATE_LANE}
+            x2={scale.width}
+            y2={HEADER_HEIGHT + GATE_LANE}
+            stroke={T.rule}
+          />
 
           {/* 연결선 */}
           {edges.map((link) => {

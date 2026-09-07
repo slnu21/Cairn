@@ -21,6 +21,7 @@ import {
   toFileName,
   type RecentEntry,
 } from "./io";
+import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
 import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
@@ -31,13 +32,14 @@ import { TodayPanel } from "./view/today/TodayPanel";
 
 const AUTOSAVE_DELAY_MS = 2000;
 
-type ViewId = "today" | "flow" | "timeline" | "table";
+type ViewId = "today" | "flow" | "timeline" | "coverage" | "table";
 
 const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = [
   { id: "today", ko: "오늘", en: "Today" },
   { id: "flow", ko: "흐름", en: "Flow" },
   { id: "timeline", ko: "타임라인", en: "Timeline" },
-  { id: "table", ko: "점검판", en: "Table" },
+  { id: "coverage", ko: "점검", en: "Coverage" },
+  { id: "table", ko: "표", en: "Table" },
 ];
 
 const button: React.CSSProperties = {
@@ -258,6 +260,11 @@ export function App() {
                 {v.id === "today" && attentionItems.some((i) => i.severity === 3) && (
                   <span style={{ color: T.critical, marginLeft: 5 }}>●</span>
                 )}
+                {v.id === "coverage" && cov.undecided > 0 && (
+                  <span style={{ color: T.critical, marginLeft: 5, fontSize: 11, fontWeight: 600 }}>
+                    {cov.undecided}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -364,6 +371,21 @@ export function App() {
             />
             <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
+        )}
+        {view === "coverage" && (
+          <CoveragePanel
+            doc={doc}
+            template={EQUIPMENT_INTRO_TEMPLATE}
+            coverage={cov}
+            onChange={(next) => {
+              setDoc(next);
+              setDirty(true);
+            }}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setView("flow");
+            }}
+          />
         )}
         {view === "table" && (
           <TablePanel doc={doc} result={result} coverage={cov} selectedId={selectedId} onSelect={setSelectedId} />
