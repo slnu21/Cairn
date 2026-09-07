@@ -1,0 +1,398 @@
+/**
+ * 시간축 관계 지도. 이 앱의 메인 화면이다.
+ *
+ * 가로축은 시간, 노드는 활동, 선은 선·후행. 연속성과 관계성을 한 화면에 담는 유일한 형태라
+ * 이 배치를 골랐다(`docs/design/proposal.md`).
+ *
+ * 계산은 하지 않는다 — `schedule()` 결과를 읽어 그리기만 한다.
+ */
+
+import { useEffect, useMemo, useRef } from "react";
+import { formatShort, type PlainDate } from "../../core/date";
+import type { CairnDoc } from "../../core/doc";
+import type { ScheduleResult } from "../../core/schedule";
+import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
+import { ARROW_LENGTH, edgeRoute } from "./edgePath";
+import { layoutFlow, NODE_HEIGHT, ROW_HEIGHT, type NodeBox } from "./layout";
+import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
+import { clipText } from "./text";
+
+export interface FlowMapProps {
+  doc: CairnDoc;
+  result: ScheduleResult;
+  pxPerDay: number;
+  today: PlainDate;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  showUndecided: boolean;
+  criticalOnly: boolean;
+}
+
+const NAME_SIZE = 12.2;
+const META_SIZE = 10.6;
+
+export function FlowMap(props: FlowMapProps) {
+  const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly } = props;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
+
+  const view = useMemo(() => {
+    const domain = padDomain(result.projectStart, result.projectFinish);
+    const scale = createScale(domain.start, domain.end, pxPerDay);
+    const critical = new Set(result.criticalPath);
+
+    const activities = doc.activities.filter((a) => {
+      if (!result.byId[a.id]) return false;
+      if (!showUndecided && a.adoption === "undecided") return false;
+      if (criticalOnly && !critical.has(a.id) && a.adoption !== "undecided") return false;
+      return true;
+    });
+
+    const layout = layoutFlow({
+      phases: doc.phases,
+      activities,
+      scheduleById: result.byId,
+      scale,
+      topOffset: HEADER_HEIGHT,
+    });
+
+    const edges = doc.links.filter((l) => layout.nodes[l.from] && layout.nodes[l.to]);
+    return { scale, layout, edges, critical };
+  }, [doc, result, pxPerDay, showUndecided, criticalOnly]);
+
+  const { scale, layout, edges, critical } = view;
+
+  // 처음 한 번만 오늘 근처로 스크롤한다. 확대를 바꿀 때마다 튀면 성가시다.
+  useEffect(() => {
+    if (scrolled.current || !scrollRef.current) return;
+    scrollRef.current.scrollLeft = Math.max(0, scale.x(today) - 360);
+    scrolled.current = true;
+  }, [scale, today]);
+
+  const related = useMemo(() => {
+    if (!selectedId) return null;
+    const set = new Set([selectedId]);
+    for (const l of edges) {
+      if (l.from === selectedId) set.add(l.to);
+      if (l.to === selectedId) set.add(l.from);
+    }
+    return set;
+  }, [selectedId, edges]);
+
+  const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
+  const activityById = new Map(doc.activities.map((a) => [a.id, a]));
+  const svgWidth = scale.width + 40;
+  const svgHeight = layout.height + 16;
+  const todayX = scale.x(today);
+
+  const nodeOpacity = (id: string) => (related && !related.has(id) ? 0.62 : 1);
+
+  return (
+    <div
+      ref={scrollRef}
+      style={{ overflow: "auto", background: T.surface, position: "relative", height: "100%" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onSelect(null);
+      }}
+    >
+      <div style={{ display: "flex", minWidth: "min-content" }}>
+        {/* 단계 거터 — 가로로 스크롤해도 남아 있어야 한다 */}
+        <div
+          style={{
+            position: "sticky",
+            left: 0,
+            zIndex: 3,
+            flex: `0 0 ${GUTTER_WIDTH}px`,
+            width: GUTTER_WIDTH,
+            background: T.surface,
+            borderRight: `1px solid ${T.rule}`,
+          }}
+        >
+          <div style={{ height: HEADER_HEIGHT, borderBottom: `1px solid ${T.ruleSoft}` }} />
+          {layout.bands.map((band) => {
+            const phase = doc.phases.find((p) => p.id === band.phaseId)!;
+            const inPhase = doc.activities.filter(
+              (a) => a.phaseId === phase.id && a.adoption === "adopted",
+            );
+            const done = inPhase.filter((a) => a.status === "done").length;
+            return (
+              <div
+                key={band.phaseId}
+                style={{
+                  height: band.h,
+                  padding: "12px 12px 0",
+                  position: "relative",
+                  borderBottom: `1px solid ${T.ruleFaint}`,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 3,
+                    background: phase.color,
+                  }}
+                />
+                <div style={{ fontWeight: 600, fontSize: 12.5, letterSpacing: "-0.01em" }}>
+                  {phase.name}
+                </div>
+                <div style={{ marginTop: 6, height: 3, background: T.ruleSoft, borderRadius: 2 }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${inPhase.length ? (done / inPhase.length) * 100 : 0}%`,
+                      background: phase.color,
+                      borderRadius: 2,
+                    }}
+                  />
+                </div>
+                <div style={{ marginTop: 4, fontSize: 11, color: T.ink3 }}>
+                  {done} / {inPhase.length} 완료
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <svg
+          width={svgWidth}
+          height={svgHeight}
+          role="img"
+          aria-label="프로젝트 흐름 지도"
+          style={{ display: "block", font: FONT }}
+        >
+          <defs>
+            {/* 화살촉은 선 두께와 무관하게 크기가 일정해야 하고(userSpaceOnUse),
+                viewBox 크기를 marker 크기와 맞춰 배율을 1로 둔다 — docs/pitfalls.md */}
+            {[
+              ["arrow", T.edge],
+              ["arrowCritical", T.critical],
+            ].map(([id, fill]) => (
+              <marker
+                key={id}
+                id={id}
+                viewBox={`0 0 ${ARROW_LENGTH} 7`}
+                refX={ARROW_LENGTH}
+                refY={3.5}
+                markerWidth={ARROW_LENGTH}
+                markerHeight={7}
+                markerUnits="userSpaceOnUse"
+                orient="auto"
+              >
+                <path d={`M0.5,0.4 L${ARROW_LENGTH},3.5 L0.5,6.6 L2.9,3.5 Z`} fill={fill} />
+              </marker>
+            ))}
+            <pattern id="floatGhost" width="6" height="6" patternUnits="userSpaceOnUse">
+              <rect width="3" height="6" fill={T.ghost} />
+            </pattern>
+          </defs>
+
+          {/* 월 눈금 */}
+          {monthTicks(scale).map((tick, i) => (
+            <g key={tick.date}>
+              {i % 2 === 0 && (
+                <rect x={tick.x} y={HEADER_HEIGHT} width={scale.pxPerDay * 31} height={layout.height} fill="#FBFCFD" />
+              )}
+              <line x1={tick.x} y1={HEADER_HEIGHT - 12} x2={tick.x} y2={layout.height} stroke="#E0E6EB" />
+              <text x={tick.x + 8} y={24} fontSize={12} fontWeight={600} fill={T.ink2}>
+                {tick.label}
+              </text>
+            </g>
+          ))}
+          {weekTicks(scale).map((x) => (
+            <line key={x} x1={x} y1={HEADER_HEIGHT} x2={x} y2={layout.height} stroke="#F1F4F7" />
+          ))}
+
+          {/* 단계 띠 */}
+          {layout.bands.map((band) => (
+            <g key={band.phaseId}>
+              <rect
+                x={0}
+                y={band.y}
+                width={scale.width}
+                height={band.h}
+                fill={phaseColor.get(band.phaseId)}
+                opacity={0.038}
+              />
+              <line
+                x1={0}
+                y1={band.y + band.h}
+                x2={scale.width}
+                y2={band.y + band.h}
+                stroke={T.ruleSoft}
+              />
+            </g>
+          ))}
+          <line x1={0} y1={HEADER_HEIGHT} x2={scale.width} y2={HEADER_HEIGHT} stroke={T.rule} />
+
+          {/* 연결선 */}
+          {edges.map((link) => {
+            const from = layout.nodes[link.from];
+            const to = layout.nodes[link.to];
+            const route = edgeRoute(from, to, ROW_HEIGHT);
+            const isCritical = critical.has(link.from) && critical.has(link.to);
+            const touched = selectedId === link.from || selectedId === link.to;
+            const dim = selectedId != null && !touched;
+            return (
+              <path
+                key={link.id}
+                d={route.d}
+                fill="none"
+                stroke={isCritical ? T.critical : T.edge}
+                strokeWidth={touched ? 2.2 : isCritical ? 1.8 : 1.1}
+                opacity={dim ? 0.3 : isCritical ? 0.85 : 0.55}
+                markerEnd={`url(#${isCritical ? "arrowCritical" : "arrow"})`}
+              />
+            );
+          })}
+
+          {/* 노드 */}
+          {Object.values(layout.nodes).map((node) => (
+            <ActivityNode
+              key={node.id}
+              node={node}
+              doc={doc}
+              result={result}
+              color={phaseColor.get(node.phaseId) ?? T.ink3}
+              selected={node.id === selectedId}
+              opacity={nodeOpacity(node.id)}
+              critical={critical.has(node.id)}
+              onSelect={onSelect}
+              name={activityById.get(node.id)?.name ?? node.id}
+            />
+          ))}
+
+          {/* 오늘 */}
+          <line
+            x1={todayX}
+            y1={HEADER_HEIGHT - 18}
+            x2={todayX}
+            y2={layout.height}
+            stroke={T.critical}
+            strokeWidth={1.4}
+            strokeDasharray="5 4"
+          />
+          <rect x={todayX - 32} y={HEADER_HEIGHT - 34} width={64} height={16} rx={8} fill={T.critical} />
+          <text x={todayX} y={HEADER_HEIGHT - 22} fontSize={10.5} textAnchor="middle" fill="#fff" fontWeight={600}>
+            오늘 {formatShort(today)}
+          </text>
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+interface NodeProps {
+  node: NodeBox;
+  doc: CairnDoc;
+  result: ScheduleResult;
+  color: string;
+  name: string;
+  selected: boolean;
+  opacity: number;
+  critical: boolean;
+  onSelect: (id: string) => void;
+}
+
+function ActivityNode({ node, doc, result, color, name, selected, opacity, critical, onSelect }: NodeProps) {
+  const activity = doc.activities.find((a) => a.id === node.id)!;
+  const s = result.byId[node.id];
+  const undecided = activity.adoption === "undecided";
+  const meta = undecided
+    ? "미결정"
+    : `${formatShort(s.es)}–${formatShort(s.ef)}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
+
+  return (
+    <g
+      tabIndex={0}
+      role="button"
+      aria-label={`${name} ${undecided ? "미결정" : `${s.es}부터 ${s.ef}까지`}`}
+      style={{ cursor: "pointer", opacity }}
+      onClick={() => onSelect(node.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(node.id);
+        }
+      }}
+    >
+      <title>
+        {name} · {undecided ? "미결정" : `${s.es} – ${s.ef}`}
+      </title>
+
+      {/* 총여유 — 그만큼 늦어도 목표일이 유지되는 폭 */}
+      {!undecided && s.totalFloat > 0 && (
+        <rect
+          x={node.x + node.w + 2}
+          y={node.y + NODE_HEIGHT / 2 - 4}
+          width={s.totalFloat * 8 * 1.4}
+          height={8}
+          rx={2}
+          fill="url(#floatGhost)"
+          opacity={0.5}
+        />
+      )}
+
+      <rect
+        x={node.x}
+        y={node.y}
+        width={node.w}
+        height={node.h}
+        rx={5}
+        fill={T.surface}
+        stroke={undecided ? T.critical : selected ? "#2B5FA8" : T.rule}
+        strokeWidth={selected ? 2 : 1}
+        strokeDasharray={undecided ? "4 3" : undefined}
+      />
+      {activity.status === "done" && (
+        <rect x={node.x} y={node.y} width={node.w} height={node.h} rx={5} fill={color} opacity={0.07} />
+      )}
+      <rect x={node.x} y={node.y} width={4} height={node.h} rx={2} fill={undecided ? T.critical : color} />
+      {activity.status === "doing" && (
+        <rect x={node.x + 1} y={node.y + node.h - 4} width={(node.w - 2) * 0.45} height={3} fill={color} />
+      )}
+
+      <text
+        x={node.x + 11}
+        y={node.y + 19}
+        fontSize={NAME_SIZE}
+        fontWeight={critical ? 600 : 500}
+        fill={T.ink}
+      >
+        {clipText(name, node.w - 20 - (activity.basis === "calendardays" ? 26 : 0), NAME_SIZE)}
+      </text>
+      <text
+        x={node.x + 11}
+        y={node.y + 34}
+        fontSize={META_SIZE}
+        fill={undecided ? T.critical : T.ink3}
+      >
+        {clipText(meta, node.w - 20, META_SIZE)}
+      </text>
+
+      {activity.basis === "calendardays" && (
+        <text
+          x={node.x + node.w - 9}
+          y={node.y + 19}
+          fontSize={10.5}
+          textAnchor="end"
+          fill={T.warn}
+          fontWeight={600}
+        >
+          달력
+        </text>
+      )}
+      {activity.status === "done" && (
+        <path
+          d={`M${node.x + node.w - 17},${node.y + 13} l3.4,3.6 l6.6,-7`}
+          stroke={T.ok}
+          strokeWidth={1.9}
+          fill="none"
+          strokeLinecap="round"
+        />
+      )}
+    </g>
+  );
+}
