@@ -180,18 +180,32 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                   }}
                 />
               )}
+              {/* 마일스톤은 폭이 없다. 6px 막대로 그리면 짧은 활동과 구별이 안 되므로 마름모로. */}
               <span
-                style={{
-                  position: "absolute",
-                  left: x,
-                  top: 7,
-                  width: w,
-                  height: 16,
-                  borderRadius: 3,
-                  background: undecided ? "transparent" : phase.color,
-                  border: undecided ? `1.4px dashed ${T.critical}` : undefined,
-                  opacity: activity.status === "todo" && !undecided ? 0.55 : 1,
-                }}
+                style={
+                  activity.kind === "milestone"
+                    ? {
+                        position: "absolute",
+                        left: x - 6,
+                        top: 8,
+                        width: 13,
+                        height: 13,
+                        transform: "rotate(45deg)",
+                        background: undecided ? "transparent" : phase.color,
+                        border: `1.4px ${undecided ? "dashed" : "solid"} ${undecided ? T.critical : phase.color}`,
+                      }
+                    : {
+                        position: "absolute",
+                        left: x,
+                        top: 7,
+                        width: w,
+                        height: 16,
+                        borderRadius: 3,
+                        background: undecided ? "transparent" : phase.color,
+                        border: undecided ? `1.4px dashed ${T.critical}` : undefined,
+                        opacity: activity.status === "todo" && !undecided ? 0.55 : 1,
+                      }
+                }
               />
               <span
                 style={{
@@ -203,7 +217,9 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                   whiteSpace: "nowrap",
                 }}
               >
-                {s.es.slice(5).replace("-", "/")}–{s.ef.slice(5).replace("-", "/")}
+                {activity.kind === "milestone"
+                  ? s.es.slice(5).replace("-", "/")
+                  : `${s.es.slice(5).replace("-", "/")}–${s.ef.slice(5).replace("-", "/")}`}
                 {!undecided && s.totalFloat > 0 && ` · 여유 ${s.totalFloat}일`}
                 {s.totalFloat < 0 && ` · ${-s.totalFloat}일 초과`}
                 {undecided && " · 미결정 (채택 전이라 일정은 임시)"}

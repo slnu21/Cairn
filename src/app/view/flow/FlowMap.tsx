@@ -364,9 +364,10 @@ function ActivityNode({ node, doc, result, color, name, selected, opacity, criti
   const activity = doc.activities.find((a) => a.id === node.id)!;
   const s = result.byId[node.id];
   const undecided = activity.adoption === "undecided";
+  const span = activity.kind === "milestone" ? formatShort(s.es) : `${formatShort(s.es)}–${formatShort(s.ef)}`;
   const meta = undecided
     ? "미결정"
-    : `${formatShort(s.es)}–${formatShort(s.ef)}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
+    : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
 
   return (
     <g
@@ -413,7 +414,19 @@ function ActivityNode({ node, doc, result, color, name, selected, opacity, criti
       {activity.status === "done" && (
         <rect x={node.x} y={node.y} width={node.w} height={node.h} rx={5} fill={color} opacity={0.07} />
       )}
-      <rect x={node.x} y={node.y} width={4} height={node.h} rx={2} fill={undecided ? T.critical : color} />
+      {/* 마일스톤은 기간이 없다 — 왼쪽 띠 대신 마름모로 표시해 막대와 구별한다. */}
+      {activity.kind === "milestone" ? (
+        <rect
+          x={node.x + 1}
+          y={node.y + node.h / 2 - 4.5}
+          width={9}
+          height={9}
+          transform={`rotate(45 ${node.x + 5.5} ${node.y + node.h / 2})`}
+          fill={undecided ? T.critical : color}
+        />
+      ) : (
+        <rect x={node.x} y={node.y} width={4} height={node.h} rx={2} fill={undecided ? T.critical : color} />
+      )}
       {activity.status === "doing" && (
         <rect x={node.x + 1} y={node.y + node.h - 4} width={(node.w - 2) * 0.45} height={3} fill={color} />
       )}

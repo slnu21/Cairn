@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { coverage, type TemplateItem } from "./coverage";
 import {
+  addGateCriterion,
   allGateStatuses,
   DecisionError,
   gateStatus,
   instantiateTemplateItem,
   nextActivityId,
+  removeGateCriterion,
   setAdoption,
   setGateCriterion,
+  updateGateCriterion,
 } from "./decisions";
 import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_ITEMS } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
@@ -175,5 +178,83 @@ describe("결정이 커버리지와 일정에 그대로 반영된다", () => {
     const after = schedule(setAdoption(doc, "X2", "na", "업체 유지보수 계약에 포함"));
     expect(before.byId.X2).toBeDefined();
     expect(after.byId.X2).toBeUndefined();
+  });
+});
+
+/** tsconfig 의 target 이 ES2020 이라 Array.prototype.at 을 못 쓴다 — docs/pitfalls.md */
+const last = <T>(xs: readonly T[]): T => xs[xs.length - 1];
+
+describe("게이트 조건 편집", () => {
+  it("조건을 더한다 — 기본은 필수", () => {
+    const next = addGateCriterion(doc, "B4", " 법무 검토 완료 ");
+    const gate = next.gates.find((g) => g.activityId === "B4")!;
+    expect(last(gate.criteria)).toEqual({ text: "법무 검토 완료", required: true, done: false });
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("선택 조건으로도 더할 수 있다", () => {
+    const next = addGateCriterion(doc, "B4", "참고 자료 정리", false);
+    expect(last(next.gates.find((g) => g.activityId === "B4")!.criteria).required).toBe(false);
+  });
+
+  it("문장이 곧 식별자라 중복을 막는다 — 같은 문장이 둘이면 어느 쪽이 켜졌는지 알 수 없다", () => {
+    expect(() => addGateCriterion(doc, "B4", "예산 확보 확인")).toThrow(/이미 있다/);
+  });
+
+  it("빈 문장을 거절한다", () => {
+    expect(() => addGateCriterion(doc, "B4", "   ")).toThrow(/비어/);
+  });
+
+  it("없는 게이트를 거절한다", () => {
+    expect(() => addGateCriterion(doc, "A1", "무엇")).toThrow(DecisionError);
+  });
+
+  it("문장을 고친다", () => {
+    const next = updateGateCriterion(doc, "B4", "예산 확보 확인", { text: "예산 집행 승인" });
+    const texts = next.gates.find((g) => g.activityId === "B4")!.criteria.map((c) => c.text);
+    expect(texts).toContain("예산 집행 승인");
+    expect(texts).not.toContain("예산 확보 확인");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("고칠 때도 중복을 막는다", () => {
+    expect(() =>
+      updateGateCriterion(doc, "B4", "예산 확보 확인", { text: "기술 검토 의견서" }),
+    ).toThrow(/이미 있다/);
+  });
+
+  it("필수/선택을 바꾼다 — 통과 판정이 따라 움직인다", () => {
+    const before = gateStatus(doc, "B4")!;
+    const next = updateGateCriterion(doc, "B4", "사양서 최종본", { required: false });
+    expect(gateStatus(next, "B4")!.total).toBe(before.total - 1);
+  });
+
+  it("체크 여부는 건드리지 않는다 — 그건 setGateCriterion 의 일이다", () => {
+    const checked = setGateCriterion(doc, "B4", "예산 확보 확인", true);
+    const next = updateGateCriterion(checked, "B4", "예산 확보 확인", { text: "예산 집행 승인" });
+    expect(next.gates.find((g) => g.activityId === "B4")!.criteria.find((c) => c.text === "예산 집행 승인")!.done).toBe(true);
+  });
+
+  it("빈 문장으로 고치지 못한다", () => {
+    expect(() => updateGateCriterion(doc, "B4", "예산 확보 확인", { text: " " })).toThrow(/비울 수 없다/);
+  });
+
+  it("조건을 지운다", () => {
+    const next = removeGateCriterion(doc, "B4", "예산 확보 확인");
+    const gate = next.gates.find((g) => g.activityId === "B4")!;
+    expect(gate.criteria.map((c) => c.text)).not.toContain("예산 확보 확인");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("없는 조건을 거절한다", () => {
+    expect(() => removeGateCriterion(doc, "B4", "없는 조건")).toThrow(/찾을 수 없다/);
+    expect(() => updateGateCriterion(doc, "B4", "없는 조건", { required: false })).toThrow(/찾을 수 없다/);
+  });
+
+  it("원본을 건드리지 않는다", () => {
+    const before = doc.gates.find((g) => g.activityId === "B4")!.criteria.length;
+    addGateCriterion(doc, "B4", "법무 검토 완료");
+    removeGateCriterion(doc, "B4", "예산 확보 확인");
+    expect(doc.gates.find((g) => g.activityId === "B4")!.criteria).toHaveLength(before);
   });
 });

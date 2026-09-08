@@ -32,11 +32,26 @@ export const TEMPLATE_FILE: FileKind = { name: "Cairn 템플릿", extension: "ca
 
 export interface FileAdapter {
   readonly kind: "tauri" | "browser";
+  /**
+   * 활동에 파일을 걸 수 있는 환경인가. 브라우저는 진짜 경로를 얻을 수 없어 `false` 다 —
+   * 그래도 문서에 든 링크는 보여 준다(경로를 읽는 것과 여는 것은 다른 일이다).
+   */
+  readonly canLinkFiles: boolean;
   /** 사용자가 취소하면 `null`. */
   open(fileKind?: FileKind): Promise<OpenedFile | null>;
   openPath(path: string): Promise<OpenedFile>;
   /** 사용자가 취소하면 `null`, 저장했으면 확정된 경로. */
   save(target: SaveTarget, text: string, fileKind?: FileKind): Promise<string | null>;
+  /**
+   * 활동에 걸 파일 하나를 고른다. 확장자를 가리지 않는다 — 도면·견적서·사진 무엇이든 건다.
+   * 취소하면 `null`. 경로를 얻을 수 없는 환경에서는 던진다.
+   */
+  pickAnyFile(): Promise<string | null>;
+  /**
+   * 경로를 OS 기본 프로그램으로 연다. **못 열면 조용히 넘어가지 않는다** —
+   * 파일이 옮겨졌다는 사실 자체가 사용자가 알아야 할 정보다.
+   */
+  openExternally(path: string): Promise<void>;
   readRecent(): Promise<RecentEntry[]>;
   writeRecent(list: readonly RecentEntry[]): Promise<void>;
 }

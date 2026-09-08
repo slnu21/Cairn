@@ -3,13 +3,20 @@ import { DecisionError } from "./decisions";
 import { validate } from "./doc";
 import {
   addActivity,
+  addDeliverable,
+  addFileRef,
   addLink,
   addPhase,
   movePhase,
   removeActivity,
+  removeDeliverable,
+  removeFileRef,
   removeLink,
   removePhase,
+  setActivityKind,
   updateActivity,
+  updateDeliverable,
+  updateFileRef,
   updateLink,
   updatePhase,
   updateProject,
@@ -229,5 +236,169 @@ describe("편집한 문서는 언제나 검증을 통과한다", () => {
     expect(s.cycles).toEqual([]);
     expect(s.order).toHaveLength(2);
     expect(s.byId[b.id].es > s.byId[a.id].ef).toBe(true);
+  });
+});
+
+describe("활동 종류", () => {
+  it("게이트로 바꾸면 통과 조건 레코드가 함께 생긴다", () => {
+    const { doc: base, id } = addActivity(blank, { phaseId: "P1", name: "설계 검토" });
+    const next = setActivityKind(base, id, "gate");
+    expect(next.gates.find((g) => g.activityId === id)?.criteria).toEqual([]);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("게이트에서 벗어나면 조건 레코드가 함께 사라진다 — 조건만 남는 상태를 만들지 않는다", () => {
+    const next = setActivityKind(doc, "B4", "task");
+    expect(next.gates.some((g) => g.activityId === "B4")).toBe(false);
+    expect(next.activities.find((a) => a.id === "B4")!.kind).toBe("task");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("마일스톤으로 바꾸면 기간이 0이 된다", () => {
+    const next = setActivityKind(doc, "A1", "milestone");
+    expect(next.activities.find((a) => a.id === "A1")!.duration).toBe(0);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("게이트 활동을 마일스톤으로 바꾸면 조건도 사라지고 기간도 0이 된다", () => {
+    const next = setActivityKind(doc, "C4", "milestone");
+    expect(next.gates.some((g) => g.activityId === "C4")).toBe(false);
+    expect(next.activities.find((a) => a.id === "C4")!.duration).toBe(0);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("같은 종류면 문서를 그대로 돌려준다", () => {
+    expect(setActivityKind(doc, "A1", "task")).toBe(doc);
+  });
+
+  it("없는 활동은 거절한다", () => {
+    expect(() => setActivityKind(doc, "없음", "gate")).toThrow(DecisionError);
+  });
+
+  it("원본을 건드리지 않는다", () => {
+    setActivityKind(doc, "B4", "task");
+    expect(doc.gates.some((g) => g.activityId === "B4")).toBe(true);
+  });
+});
+
+describe("마일스톤의 기간", () => {
+  const withMilestone = setActivityKind(doc, "A1", "milestone");
+
+  it("조용히 0으로 되돌리지 않고 거절한다 — 입력한 값이 어디로 갔는지 알 수 없게 된다", () => {
+    expect(() => updateActivity(withMilestone, "A1", { duration: 5 })).toThrow(/마일스톤/);
+  });
+
+  it("0은 받는다", () => {
+    expect(() => updateActivity(withMilestone, "A1", { duration: 0 })).not.toThrow();
+  });
+});
+
+describe("착수 제약", () => {
+  it("건다", () => {
+    const next = updateActivity(doc, "A1", { constraint: { type: "SNET", date: "2026-08-03" } });
+    expect(next.activities.find((a) => a.id === "A1")!.constraint).toEqual({
+      type: "SNET",
+      date: "2026-08-03",
+    });
+  });
+
+  it("null 을 주면 지운다 — undefined 는 '안 건드림'이라 지우는 뜻을 담을 수 없다", () => {
+    const next = updateActivity(doc, "X2", { constraint: null });
+    expect(next.activities.find((a) => a.id === "X2")!).not.toHaveProperty("constraint");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("날짜가 아니면 거절한다", () => {
+    expect(() =>
+      updateActivity(doc, "A1", { constraint: { type: "SNET", date: "2026-8-3" } }),
+    ).toThrow(/제약 날짜/);
+  });
+});
+
+describe("산출물 체크리스트", () => {
+  it("추가하고 완료로 표시하고 지운다", () => {
+    let d = addDeliverable(doc, "A1", "범위 정의서");
+    d = addDeliverable(d, "A1", "회의록");
+    expect(d.activities.find((a) => a.id === "A1")!.deliverables).toHaveLength(2);
+
+    d = updateDeliverable(d, "A1", "회의록", { done: true });
+    expect(d.activities.find((a) => a.id === "A1")!.deliverables![1].done).toBe(true);
+
+    d = removeDeliverable(d, "A1", "회의록");
+    expect(d.activities.find((a) => a.id === "A1")!.deliverables).toHaveLength(1);
+    expect(() => validate(d)).not.toThrow();
+  });
+
+  it("이름이 곧 식별자라 중복을 막는다", () => {
+    const d = addDeliverable(doc, "A1", "범위 정의서");
+    expect(() => addDeliverable(d, "A1", " 범위 정의서 ")).toThrow(/이미 있다/);
+  });
+
+  it("이름을 바꿀 때도 중복을 막는다", () => {
+    let d = addDeliverable(doc, "A1", "범위 정의서");
+    d = addDeliverable(d, "A1", "회의록");
+    expect(() => updateDeliverable(d, "A1", "회의록", { name: "범위 정의서" })).toThrow(/이미 있다/);
+  });
+
+  it("빈 이름을 거절한다", () => {
+    expect(() => addDeliverable(doc, "A1", "   ")).toThrow(/비어/);
+    const d = addDeliverable(doc, "A1", "범위 정의서");
+    expect(() => updateDeliverable(d, "A1", "범위 정의서", { name: " " })).toThrow(/비울 수 없다/);
+  });
+
+  it("마지막 하나를 지우면 필드째 없앤다 — 저장 파일에 빈 배열을 남기지 않는다", () => {
+    const d = removeDeliverable(addDeliverable(doc, "A1", "범위 정의서"), "A1", "범위 정의서");
+    expect(d.activities.find((a) => a.id === "A1")!).not.toHaveProperty("deliverables");
+  });
+
+  it("없는 산출물·없는 활동을 거절한다", () => {
+    expect(() => removeDeliverable(doc, "A1", "없는것")).toThrow(/찾을 수 없다/);
+    expect(() => addDeliverable(doc, "없음", "x")).toThrow(/활동을 찾을 수 없다/);
+  });
+});
+
+describe("파일 링크", () => {
+  const path = "C:\\작업\\견적\\A사 견적서.pdf";
+
+  it("건다 — 경로만 담고 내용은 담지 않는다", () => {
+    const d = addFileRef(doc, "B2", path);
+    expect(d.activities.find((a) => a.id === "B2")!.files).toEqual([{ path }]);
+    expect(() => validate(d)).not.toThrow();
+  });
+
+  it("라벨을 함께 준다", () => {
+    const d = addFileRef(doc, "B2", path, " A사 견적 ");
+    expect(d.activities.find((a) => a.id === "B2")!.files![0].label).toBe("A사 견적");
+  });
+
+  it("상대 경로를 거절한다 — 문서를 옮기면 가리키는 곳이 달라진다", () => {
+    expect(() => addFileRef(doc, "B2", "견적서.pdf")).toThrow(/전체 경로/);
+    expect(() => addFileRef(doc, "B2", "  ")).toThrow(/비어/);
+  });
+
+  it("같은 파일을 두 번 걸지 않는다 — 경로가 곧 식별자다", () => {
+    const d = addFileRef(doc, "B2", path);
+    expect(() => addFileRef(d, "B2", path)).toThrow(/이미 걸려 있는/);
+  });
+
+  it("라벨을 비우면 필드에서 없앤다", () => {
+    let d = addFileRef(doc, "B2", path, "A사 견적");
+    d = updateFileRef(d, "B2", path, { label: "  " });
+    expect(d.activities.find((a) => a.id === "B2")!.files![0]).not.toHaveProperty("label");
+  });
+
+  it("끊으면 목록에서 사라지고 마지막이면 필드째 없앤다", () => {
+    const d = removeFileRef(addFileRef(doc, "B2", path), "B2", path);
+    expect(d.activities.find((a) => a.id === "B2")!).not.toHaveProperty("files");
+  });
+
+  it("걸려 있지 않은 파일을 거절한다", () => {
+    expect(() => removeFileRef(doc, "B2", path)).toThrow(/걸려 있지 않은/);
+    expect(() => updateFileRef(doc, "B2", path, { label: "x" })).toThrow(/걸려 있지 않은/);
+  });
+
+  it("원본을 건드리지 않는다", () => {
+    addFileRef(doc, "B2", path);
+    expect(doc.activities.find((a) => a.id === "B2")!.files).toBeUndefined();
   });
 });

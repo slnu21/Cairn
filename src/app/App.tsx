@@ -455,6 +455,9 @@ export function App() {
               selectedId={selectedId}
               onSelect={setSelectedId}
               onChange={edit}
+              canLinkFiles={adapter.canLinkFiles}
+              onPickFilePath={() => adapter.pickAnyFile()}
+              onOpenFilePath={(path) => adapter.openExternally(path)}
             />
           </div>
         )}
@@ -474,6 +477,9 @@ export function App() {
               selectedId={selectedId}
               onSelect={setSelectedId}
               onChange={edit}
+              canLinkFiles={adapter.canLinkFiles}
+              onPickFilePath={() => adapter.pickAnyFile()}
+              onOpenFilePath={(path) => adapter.openExternally(path)}
             />
           </div>
         )}

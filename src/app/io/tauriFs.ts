@@ -25,6 +25,16 @@ export function createTauriAdapter(): FileAdapter {
 
   return {
     kind: "tauri",
+    canLinkFiles: true,
+
+    async pickAnyFile() {
+      const picked = await openDialog({ multiple: false });
+      return typeof picked === "string" ? picked : null;
+    },
+
+    async openExternally(path: string) {
+      await invoke("open_path", { path });
+    },
 
     async open(fileKind: FileKind = PROJECT_FILE) {
       const picked = await openDialog({
