@@ -10,17 +10,24 @@ import { attention } from "./core/attention";
 import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
-import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE } from "./core/fixtures/equipmentIntro";
+import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
+import { addActivity } from "./core/edit";
 import { schedule } from "./core/schedule";
+import { toProjectTemplate, type ProjectTemplate } from "./core/template";
 import {
   fileAdapter,
   parseDoc,
+  parseTemplate,
   pushRecent,
   removeRecent,
   serializeDoc,
+  serializeTemplate,
+  TEMPLATE_FILE,
   toFileName,
+  toTemplateFileName,
   type RecentEntry,
 } from "./io";
+import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
@@ -65,6 +72,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showUndecided, setShowUndecided] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [importedTemplates, setImportedTemplates] = useState<ProjectTemplate[]>([]);
   const busy = useRef(false);
   const today = useMemo(() => todayLocal(), []);
 
@@ -73,7 +82,7 @@ export function App() {
   }, [adapter]);
 
   const result = useMemo(() => schedule(doc, { today }), [doc, today]);
-  const cov = useMemo(() => coverage(doc, EQUIPMENT_INTRO_TEMPLATE), [doc]);
+  const cov = useMemo(() => coverage(doc), [doc]);
   const attentionItems = useMemo(
     () => attention({ doc, result, coverage: cov, today }),
     [doc, result, cov, today],
@@ -180,6 +189,78 @@ export function App() {
     setNote(null);
   };
 
+  const edit = (next: CairnDoc) => {
+    setDoc(next);
+    setDirty(true);
+  };
+
+  const createProject = (next: CairnDoc) => {
+    setDoc(next);
+    setPath(null);
+    setName(`${next.project.name} (저장 안 됨)`);
+    setDirty(true);
+    setSelectedId(null);
+    setShowNewProject(false);
+    setView("flow");
+    setNote({ kind: "ok", text: "새 프로젝트를 만들었습니다. 저장하면 파일 하나로 남습니다." });
+  };
+
+  /** 새 활동은 지금 보고 있는 단계(선택한 활동의 단계, 없으면 첫 단계)에 넣는다. */
+  const addHere = () => {
+    const phaseId =
+      doc.activities.find((a) => a.id === selectedId)?.phaseId ??
+      [...doc.phases].sort((a, b) => a.order - b.order)[0]?.id;
+    if (!phaseId) {
+      setNote({ kind: "bad", text: "단계가 없습니다. 점검 탭에서 단계를 먼저 만드세요." });
+      return;
+    }
+    try {
+      const { doc: next, id } = addActivity(doc, { phaseId, name: "새 활동" });
+      edit(next);
+      setSelectedId(id);
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
+  const saveAsTemplate = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const template = toProjectTemplate(doc, {
+        id: doc.project.templateRef?.id ?? `custom-${Date.now()}`,
+        name: doc.project.name,
+        version: (doc.project.templateRef?.version ?? 0) + 1,
+        description: `${doc.project.name} 에서 뽑은 템플릿`,
+      });
+      const saved = await adapter.save(
+        { path: null, suggestedName: toTemplateFileName(template.name) },
+        serializeTemplate(template),
+        TEMPLATE_FILE,
+      );
+      if (saved) {
+        setImportedTemplates((prev) => [...prev.filter((t) => t.id !== template.id), template]);
+        setNote({ kind: "ok", text: `템플릿으로 저장했습니다 · 항목 ${template.items.length}개` });
+      }
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const importTemplate = async () => {
+    try {
+      const opened = await adapter.open(TEMPLATE_FILE);
+      if (!opened) return;
+      const template = parseTemplate(opened.text);
+      setImportedTemplates((prev) => [...prev.filter((t) => t.id !== template.id), template]);
+      setNote({ kind: "ok", text: `템플릿 '${template.name}' 을(를) 불러왔습니다` });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setSelectedId(null);
@@ -203,10 +284,19 @@ export function App() {
             {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
           </span>
           <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-            <button style={button} onClick={reset}>예시로 시작</button>
+            <button
+              style={{ ...button, borderColor: "#2B5FA8", color: "#2B5FA8", fontWeight: 600 }}
+              onClick={() => setShowNewProject(true)}
+            >
+              새 프로젝트
+            </button>
             <button style={button} onClick={() => void doOpen()}>열기</button>
             <button style={button} onClick={() => void doSave(false)}>저장</button>
             <button style={button} onClick={() => void doSave(true)}>다른 이름으로</button>
+            <button style={button} onClick={() => void saveAsTemplate()} title="지금 프로젝트를 템플릿 파일로 저장합니다">
+              템플릿으로 저장
+            </button>
+            <button style={button} onClick={reset} title="내장 예시 프로젝트를 엽니다">예시</button>
           </span>
         </div>
 
@@ -271,6 +361,9 @@ export function App() {
 
           {(view === "flow" || view === "timeline") && (
             <>
+              <button style={{ ...button, padding: "3px 10px", fontSize: 12 }} onClick={addHere}>
+                + 활동
+              </button>
               <span style={{ display: "flex" }}>
                 {ZOOM_LEVELS.map((z, i) => (
                   <button
@@ -356,7 +449,13 @@ export function App() {
               showUndecided={showUndecided}
               criticalOnly={criticalOnly}
             />
-            <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
+            <Inspector
+              doc={doc}
+              result={result}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onChange={edit}
+            />
           </div>
         )}
         {view === "timeline" && (
@@ -369,18 +468,21 @@ export function App() {
               selectedId={selectedId}
               onSelect={setSelectedId}
             />
-            <Inspector doc={doc} result={result} selectedId={selectedId} onSelect={setSelectedId} />
+            <Inspector
+              doc={doc}
+              result={result}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onChange={edit}
+            />
           </div>
         )}
         {view === "coverage" && (
           <CoveragePanel
             doc={doc}
-            template={EQUIPMENT_INTRO_TEMPLATE}
+            template={doc.template}
             coverage={cov}
-            onChange={(next) => {
-              setDoc(next);
-              setDirty(true);
-            }}
+            onChange={edit}
             onSelect={(id) => {
               setSelectedId(id);
               setView("flow");
@@ -391,6 +493,14 @@ export function App() {
           <TablePanel doc={doc} result={result} coverage={cov} selectedId={selectedId} onSelect={setSelectedId} />
         )}
       </div>
+
+      <NewProjectDialog
+        open={showNewProject}
+        extraTemplates={importedTemplates}
+        onCancel={() => setShowNewProject(false)}
+        onCreate={createProject}
+        onImportTemplate={() => void importTemplate()}
+      />
     </main>
   );
 }

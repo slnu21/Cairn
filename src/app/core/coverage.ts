@@ -6,16 +6,11 @@
  * 마찬가지로 `undecided`다 — 조용히 사라지는 경로를 두지 않는 것이 요점이다.
  */
 
-import type { CairnDoc } from "./doc";
+import type { CairnDoc, TemplateItem, TemplateRequirement } from "./doc";
 
-export type TemplateRequirement = "required" | "recommended" | "conditional";
-
-export interface TemplateItem {
-  id: string;
-  phaseId: string;
-  name: string;
-  requirement: TemplateRequirement;
-}
+// 템플릿 항목의 정의는 문서 스키마에 있다(v2부터 문서가 들고 다닌다).
+// 예전 import 경로를 쓰는 곳이 있으므로 여기서도 내보낸다.
+export type { TemplateItem, TemplateRequirement };
 
 export type CoverageState = "adopted" | "na" | "undecided";
 
@@ -41,7 +36,9 @@ export interface CoverageResult {
   extraActivityIds: string[];
 }
 
-export function coverage(doc: CairnDoc, template: TemplateItem[]): CoverageResult {
+/** 기준은 문서가 들고 있는 템플릿이다 — 앱이 아는 템플릿이 아니라. */
+export function coverage(doc: CairnDoc): CoverageResult {
+  const template = doc.template;
   const byTemplateItem = new Map<string, (typeof doc.activities)[number]>();
   for (const a of doc.activities) {
     if (a.templateItemId && !byTemplateItem.has(a.templateItemId)) {

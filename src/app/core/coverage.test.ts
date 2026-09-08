@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { coverage, undecidedRows, type TemplateItem } from "./coverage";
 import type { CairnDoc } from "./doc";
-import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE } from "./fixtures/equipmentIntro";
+import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_ITEMS } from "./fixtures/equipmentIntro";
 
 describe("설비 도입 프로젝트의 커버리지", () => {
-  const r = coverage(EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE);
+  const r = coverage(EQUIPMENT_INTRO_DOC);
+
+  it("기준은 문서가 들고 있는 템플릿이다", () => {
+    expect(EQUIPMENT_INTRO_DOC.template).toBe(EQUIPMENT_INTRO_ITEMS);
+  });
 
   it("템플릿 항목을 빠짐없이 센다", () => {
-    expect(r.total).toBe(EQUIPMENT_INTRO_TEMPLATE.length);
+    expect(r.total).toBe(EQUIPMENT_INTRO_ITEMS.length);
     expect(r.adopted + r.na + r.undecided).toBe(r.total);
   });
 
@@ -44,7 +48,8 @@ describe("결정하지 않으면 조용히 사라지지 않는다", () => {
   ];
 
   const doc: CairnDoc = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    template,
     project: { name: "t", anchor: { start: "2026-09-07" }, calendarId: "c" },
     phases: [{ id: "P", name: "P", order: 1, color: "#2B5FA8" }],
     activities: [
@@ -57,7 +62,7 @@ describe("결정하지 않으면 조용히 사라지지 않는다", () => {
     calendars: [{ id: "c", weekMask: "1111100", holidays: [] }],
   };
 
-  const r = coverage(doc, template);
+  const r = coverage(doc);
 
   it("활동조차 만들지 않은 템플릿 항목도 미결정으로 남는다", () => {
     const row = r.rows.find((x) => x.templateItemId === "t3");

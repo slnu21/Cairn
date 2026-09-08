@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import { coverage } from "./coverage";
+import { validate } from "./doc";
+import { EQUIPMENT_INTRO_ITEMS } from "./fixtures/equipmentIntro";
+import { schedule } from "./schedule";
+import {
+  blankProject,
+  instantiateProject,
+  templateItems,
+  toProjectTemplate,
+  type ProjectTemplate,
+} from "./template";
+import { BUILT_IN_TEMPLATES, EQUIPMENT_INTRO_TEMPLATE, findBuiltInTemplate } from "./templates";
+
+const OPTIONS = { name: "테스트 프로젝트", start: "2026-09-07" };
+
+describe("내장 템플릿은 전부 성해야 한다", () => {
+  it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s", (_name, template) => {
+    const phaseIds = new Set(template.phases.map((p) => p.id));
+    const itemIds = new Set<string>();
+
+    for (const item of template.items) {
+      expect(itemIds.has(item.id), `항목 id 중복: ${item.id}`).toBe(false);
+      itemIds.add(item.id);
+      expect(phaseIds.has(item.phaseId), `${item.id} 의 단계 ${item.phaseId} 가 없다`).toBe(true);
+      expect(item.duration).toBeGreaterThan(0);
+    }
+
+    for (const link of template.links) {
+      expect(itemIds.has(link.from), `연결의 from ${link.from} 이 없다`).toBe(true);
+      expect(itemIds.has(link.to), `연결의 to ${link.to} 가 없다`).toBe(true);
+      expect(link.from).not.toBe(link.to);
+    }
+
+    // 단계 순서가 비어 있거나 겹치지 않는다
+    const orders = template.phases.map((p) => p.order).sort((a, b) => a - b);
+    expect(new Set(orders).size).toBe(orders.length);
+  });
+
+  it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))(
+    "%s — 인스턴스가 검증을 통과하고 순환이 없다",
+    (_name, template) => {
+      const doc = instantiateProject(template, OPTIONS);
+      expect(() => validate(doc)).not.toThrow();
+      const result = schedule(doc);
+      expect(result.cycles).toEqual([]);
+      // 모든 활동이 일정에 들어간다(해당없음이 없으므로)
+      expect(result.order).toHaveLength(template.items.length);
+    },
+  );
+
+  it("id 가 겹치지 않는다", () => {
+    const ids = BUILT_IN_TEMPLATES.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("id 로 찾을 수 있다", () => {
+    expect(findBuiltInTemplate("poc")?.name).toBe("기술 검증(PoC)");
+    expect(findBuiltInTemplate("없는템플릿")).toBeUndefined();
+    expect(findBuiltInTemplate(undefined)).toBeUndefined();
+  });
+});
+
+describe("instantiateProject", () => {
+  const doc = instantiateProject(EQUIPMENT_INTRO_TEMPLATE, OPTIONS);
+
+  it("템플릿 항목을 문서에 함께 담는다", () => {
+    expect(doc.template).toHaveLength(EQUIPMENT_INTRO_TEMPLATE.items.length);
+    expect(doc.project.templateRef).toEqual({ id: "equipment-intro", version: 2 });
+  });
+
+  it("필수는 채택으로, 권장·조건부는 미결정으로 시작한다", () => {
+    // 정하지 않은 것을 정한 척하지 않는다 — 그게 이 도구의 요지다
+    const byId = new Map(doc.activities.map((a) => [a.id, a]));
+    expect(byId.get("kickoff")?.adoption).toBe("adopted");
+    expect(byId.get("tech-scan")?.adoption).toBe("undecided"); // 권장
+    expect(byId.get("feasibility")?.adoption).toBe("undecided"); // 조건부
+  });
+
+  it("처음부터 결정할 것이 남아 있다", () => {
+    const cov = coverage(doc);
+    expect(cov.undecided).toBeGreaterThan(0);
+    expect(cov.adopted + cov.na + cov.undecided).toBe(cov.total);
+  });
+
+  it("게이트 조건이 따라온다", () => {
+    const gate = doc.gates.find((g) => g.activityId === "contract");
+    expect(gate?.criteria.map((c) => c.text)).toContain("견적 3개사 이상 접수");
+    expect(gate?.criteria.every((c) => c.required && !c.done)).toBe(true);
+  });
+
+  it("달력일 기준이 그대로 넘어온다", () => {
+    expect(doc.activities.find((a) => a.id === "manufacture")?.basis).toBe("calendardays");
+  });
+
+  it("시작일과 이름이 반영된다", () => {
+    expect(doc.project.name).toBe("테스트 프로젝트");
+    expect(schedule(doc).projectStart).toBe("2026-09-07");
+  });
+
+  it("연결에 고유한 id 를 붙인다", () => {
+    const ids = doc.links.map((l) => l.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("blankProject", () => {
+  const doc = blankProject({ name: "빈 프로젝트", start: "2026-09-07" });
+
+  it("단계 하나만 있고 나머지는 비어 있다", () => {
+    expect(doc.phases).toHaveLength(1);
+    expect(doc.activities).toEqual([]);
+    expect(doc.template).toEqual([]);
+    expect(doc.project.templateRef).toBeUndefined();
+  });
+
+  it("검증을 통과한다", () => {
+    expect(() => validate(doc)).not.toThrow();
+  });
+});
+
+describe("toProjectTemplate — 지금 프로젝트를 템플릿으로", () => {
+  const doc = instantiateProject(EQUIPMENT_INTRO_TEMPLATE, OPTIONS);
+  const back = toProjectTemplate(doc, {
+    id: "my-template",
+    name: "우리 회사 설비 도입",
+    version: 1,
+    description: "한 번 해 본 것",
+  });
+
+  it("항목과 단계를 그대로 가져온다", () => {
+    expect(back.items).toHaveLength(EQUIPMENT_INTRO_TEMPLATE.items.length);
+    expect(back.phases.map((p) => p.id)).toEqual(EQUIPMENT_INTRO_TEMPLATE.phases.map((p) => p.id));
+  });
+
+  it("기간·기준·게이트가 살아 있다", () => {
+    const manufacture = back.items.find((i) => i.id === "manufacture")!;
+    expect(manufacture.duration).toBe(42);
+    expect(manufacture.basis).toBe("calendardays");
+    expect(back.items.find((i) => i.id === "contract")?.gate).toContain("견적 3개사 이상 접수");
+  });
+
+  it("다시 인스턴스로 만들면 같은 모양이 나온다", () => {
+    const again = instantiateProject(back, OPTIONS);
+    expect(again.activities.map((a) => a.id).sort()).toEqual(doc.activities.map((a) => a.id).sort());
+    expect(again.links).toHaveLength(doc.links.length);
+    expect(schedule(again).projectFinish).toBe(schedule(doc).projectFinish);
+  });
+
+  it("템플릿과 이어지지 않은 활동은 템플릿에 넣지 않는다", () => {
+    const withExtra = {
+      ...doc,
+      activities: [
+        ...doc.activities,
+        {
+          id: "AD-HOC",
+          phaseId: "P1",
+          name: "그때 급히 넣은 일",
+          kind: "task" as const,
+          adoption: "adopted" as const,
+          status: "todo" as const,
+          duration: 3,
+          basis: "workdays" as const,
+        },
+      ],
+    };
+    const template = toProjectTemplate(withExtra, {
+      id: "x",
+      name: "x",
+      version: 1,
+      description: "",
+    });
+    expect(template.items.map((i) => i.id)).not.toContain("AD-HOC");
+  });
+});
+
+describe("픽스처와 내장 템플릿이 어긋나지 않는다", () => {
+  it("항목이 같다", () => {
+    expect(templateItems(EQUIPMENT_INTRO_TEMPLATE)).toEqual(EQUIPMENT_INTRO_ITEMS);
+  });
+});
+
+describe("빈 템플릿도 다룬다", () => {
+  it("항목이 없어도 인스턴스가 된다", () => {
+    const empty: ProjectTemplate = {
+      id: "empty",
+      name: "빈 것",
+      version: 1,
+      description: "",
+      phases: [{ id: "P1", name: "단계", order: 1, color: "#2B5FA8" }],
+      items: [],
+      links: [],
+    };
+    const doc = instantiateProject(empty, OPTIONS);
+    expect(() => validate(doc)).not.toThrow();
+    expect(schedule(doc).order).toEqual([]);
+  });
+});

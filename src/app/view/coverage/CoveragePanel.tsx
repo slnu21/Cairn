@@ -11,6 +11,7 @@ import { Fragment, useState } from "react";
 import type { CoverageResult, TemplateItem } from "../../core/coverage";
 import { allGateStatuses, instantiateTemplateItem, setAdoption, setGateCriterion } from "../../core/decisions";
 import type { Adoption, CairnDoc } from "../../core/doc";
+import { addPhase, movePhase, removePhase, updatePhase } from "../../core/edit";
 import { T } from "../theme";
 
 export interface CoveragePanelProps {
@@ -244,6 +245,85 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
             ))}
           </tbody>
         </table>
+      </div>
+
+      <h2 style={{ fontSize: 14, margin: "0 0 4px", letterSpacing: "-0.015em" }}>단계</h2>
+      <p style={{ color: T.ink2, fontSize: 12.5, maxWidth: 800, margin: "0 0 12px" }}>
+        프로젝트의 뼈대입니다. 순서를 바꾸면 흐름 지도와 타임라인의 띠 순서가 함께 바뀝니다.
+        활동이나 템플릿 항목이 남아 있는 단계는 지울 수 없습니다 — 조용히 잃지 않게.
+      </p>
+
+      <div style={{ background: T.surface, border: `1px solid ${T.rule}`, borderRadius: 7, marginBottom: 18 }}>
+        {[...doc.phases]
+          .sort((a, b) => a.order - b.order)
+          .map((phase, i, sorted) => {
+            const activityCount = doc.activities.filter((a) => a.phaseId === phase.id).length;
+            const itemCount = doc.template.filter((t) => t.phaseId === phase.id).length;
+            return (
+              <div
+                key={phase.id}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "center",
+                  padding: "8px 14px",
+                  borderBottom: i === sorted.length - 1 ? "none" : `1px solid ${T.ruleFaint}`,
+                }}
+              >
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: phase.color, flex: "0 0 10px" }} />
+                <input
+                  value={phase.name}
+                  onChange={(e) => apply(() => updatePhase(doc, phase.id, { name: e.target.value }))}
+                  style={{
+                    border: `1px solid transparent`,
+                    borderRadius: 5,
+                    padding: "3px 6px",
+                    font: "inherit",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    background: "transparent",
+                    color: T.ink,
+                    width: 220,
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = T.rule)}
+                  onBlur={(e) => (e.target.style.borderColor = "transparent")}
+                />
+                <span style={{ color: T.ink3, fontSize: 11.5 }}>
+                  활동 {activityCount} · 템플릿 항목 {itemCount}
+                </span>
+                <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+                  <button
+                    style={{ ...choice(false), borderRadius: 5 }}
+                    onClick={() => apply(() => movePhase(doc, phase.id, "up"))}
+                    disabled={i === 0}
+                    title="위로"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    style={{ ...choice(false), borderRadius: 5 }}
+                    onClick={() => apply(() => movePhase(doc, phase.id, "down"))}
+                    disabled={i === sorted.length - 1}
+                    title="아래로"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    style={{ ...choice(false), borderRadius: 5, color: T.critical }}
+                    onClick={() => apply(() => removePhase(doc, phase.id))}
+                    title="단계 삭제"
+                  >
+                    삭제
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        <div style={{ padding: "8px 14px", borderTop: `1px solid ${T.ruleSoft}` }}>
+          <button style={{ ...choice(false), borderRadius: 5 }} onClick={() => apply(() => addPhase(doc).doc)}>
+            + 단계 추가
+          </button>
+        </div>
       </div>
 
       <h2 style={{ fontSize: 14, margin: "0 0 4px", letterSpacing: "-0.015em" }}>게이트</h2>

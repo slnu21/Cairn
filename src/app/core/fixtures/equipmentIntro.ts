@@ -6,8 +6,7 @@
  * 이틀 미는 것이 이 픽스처의 볼거리 중 하나다.
  */
 
-import type { TemplateItem } from "../coverage";
-import type { Activity, CairnDoc, Gate, Link, Phase } from "../doc";
+import type { Activity, CairnDoc, Gate, Link, Phase, TemplateItem } from "../doc";
 
 export const EQUIPMENT_INTRO_PHASES: Phase[] = [
   { id: "P1", name: "타당성·사양", order: 1, color: "#2B5FA8" },
@@ -17,8 +16,13 @@ export const EQUIPMENT_INTRO_PHASES: Phase[] = [
   { id: "P5", name: "이관·안정화", order: 5, color: "#6B4FB0" },
 ];
 
-/** 설비·장비 도입 템플릿 v2 — 27개 항목. */
-export const EQUIPMENT_INTRO_TEMPLATE: TemplateItem[] = [
+/**
+ * 설비·장비 도입 템플릿 v2 — 27개 항목.
+ *
+ * 픽스처는 자기 완결적으로 둔다(내장 템플릿을 바꿔도 이 테스트가 흔들리면 안 된다).
+ * 내장 템플릿과 어긋나지 않는지는 `template.test.ts` 가 따로 확인한다.
+ */
+export const EQUIPMENT_INTRO_ITEMS: TemplateItem[] = [
   { id: "kickoff", phaseId: "P1", name: "프로젝트 착수·범위 정의", requirement: "required" },
   { id: "site-survey", phaseId: "P1", name: "현장 현황 조사", requirement: "required" },
   { id: "requirements", phaseId: "P1", name: "검사 요구사항 정의", requirement: "required" },
@@ -162,7 +166,8 @@ const GATES: Gate[] = [
 ];
 
 export const EQUIPMENT_INTRO_DOC: CairnDoc = {
-  schemaVersion: 1,
+  schemaVersion: 2,
+  template: EQUIPMENT_INTRO_ITEMS,
   project: {
     name: "A라인 비전검사기 도입",
     code: "EQ-2026-014",

@@ -25,7 +25,8 @@ const link = (from: string, to: string, type: LinkType = "FS", lag = 0): Link =>
 });
 
 const tiny = (activities: Activity[], links: Link[], start = "2026-09-07"): CairnDoc => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
+  template: [],
   project: { name: "테스트", anchor: { start }, calendarId: "c" },
   phases: [{ id: "P", name: "P", order: 1, color: "#2B5FA8" }],
   activities,

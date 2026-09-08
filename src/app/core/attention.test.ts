@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { attention, type AttentionItem } from "./attention";
 import { coverage } from "./coverage";
-import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE } from "./fixtures/equipmentIntro";
+import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
 
 function run(today: string) {
   const result = schedule(EQUIPMENT_INTRO_DOC, { today });
-  const cov = coverage(EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE);
+  const cov = coverage(EQUIPMENT_INTRO_DOC);
   return attention({ doc: EQUIPMENT_INTRO_DOC, result, coverage: cov, today });
 }
 

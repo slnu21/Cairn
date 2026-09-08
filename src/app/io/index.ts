@@ -18,6 +18,16 @@ export function fileAdapter(): FileAdapter {
   return cached;
 }
 
-export type { FileAdapter, OpenedFile, SaveTarget } from "./FileAdapter";
-export { CAIRN_EXTENSION, parseDoc, serializeDoc, toFileName } from "./serialize";
+export type { FileAdapter, FileKind, OpenedFile, SaveTarget } from "./FileAdapter";
+export { PROJECT_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export {
+  CAIRN_EXTENSION,
+  TEMPLATE_EXTENSION,
+  parseDoc,
+  parseTemplate,
+  serializeDoc,
+  serializeTemplate,
+  toFileName,
+  toTemplateFileName,
+} from "./serialize";
 export { pushRecent, removeRecent, RECENT_LIMIT, type RecentEntry } from "./recent";

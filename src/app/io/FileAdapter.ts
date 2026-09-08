@@ -20,15 +20,23 @@ export interface SaveTarget {
   suggestedName: string;
 }
 
+export interface FileKind {
+  name: string;
+  extension: string;
+}
+
+/** 프로젝트 하나 = 파일 하나. */
+export const PROJECT_FILE: FileKind = { name: "Cairn 프로젝트", extension: "cairn" };
+/** 템플릿은 프로젝트가 아니라 뼈대라 확장자를 나눈다 — 실수로 열어 놓고 헤매지 않게. */
+export const TEMPLATE_FILE: FileKind = { name: "Cairn 템플릿", extension: "cairnt" };
+
 export interface FileAdapter {
   readonly kind: "tauri" | "browser";
   /** 사용자가 취소하면 `null`. */
-  open(): Promise<OpenedFile | null>;
+  open(fileKind?: FileKind): Promise<OpenedFile | null>;
   openPath(path: string): Promise<OpenedFile>;
   /** 사용자가 취소하면 `null`, 저장했으면 확정된 경로. */
-  save(target: SaveTarget, text: string): Promise<string | null>;
+  save(target: SaveTarget, text: string, fileKind?: FileKind): Promise<string | null>;
   readRecent(): Promise<RecentEntry[]>;
   writeRecent(list: readonly RecentEntry[]): Promise<void>;
 }
-
-export const CAIRN_FILTER = { name: "Cairn 프로젝트", extensions: ["cairn"] };
