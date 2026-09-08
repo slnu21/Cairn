@@ -4,6 +4,32 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cairn</title>
+    <!--
+      최소 리셋. 앱 전체가 인라인 스타일이라 CSS 파일이 없는데, 그 탓에 브라우저 기본값
+      두 개가 남아 **화면마다 이중 스크롤**을 만들었다 (docs/pitfalls.md).
+
+      1. body 의 기본 margin 8px + `main { height: 100% }` → 문서가 뷰포트보다 커진다.
+      2. box-sizing 기본값이 content-box → `height: 100%` 에 패딩을 준 패널이 자기 칸을
+         패딩만큼 넘고, 넘친 만큼이 볼 것 없는 바깥 스크롤이 된다.
+
+      셸은 문서가 아니라 앱이다 — 바깥은 스크롤하지 않고, 스크롤은 각 패널이 가진다.
+    -->
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+    </style>
   </head>
 
   <body>

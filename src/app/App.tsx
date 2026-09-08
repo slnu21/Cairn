@@ -271,8 +271,10 @@ export function App() {
 
   const lateCount = result.alerts.filter((a) => a.kind === "late").length;
 
+  // 높이는 `100vh` 가 아니라 `100%` 다 — vh 는 스크롤바 유무에 따라 흔들린다.
+  // `index.html` 의 리셋이 html·body·#root 를 100% 로 잡아 여기까지 내려온다.
   return (
-    <main style={{ font: `13.5px/1.5 ${FONT}`, fontVariantNumeric: "tabular-nums", color: T.ink, background: T.paper, height: "100vh", display: "flex", flexDirection: "column" }}>
+    <main style={{ font: `13.5px/1.5 ${FONT}`, fontVariantNumeric: "tabular-nums", color: T.ink, background: T.paper, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <header style={{ padding: "10px 20px 0", background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
           <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>Cairn</span>
