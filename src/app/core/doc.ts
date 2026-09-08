@@ -11,8 +11,15 @@
 import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
+/**
+ * 활동의 종류.
+ * - `task` — 기간을 갖는 보통의 일.
+ * - `milestone` — 기간 0. 날짜 하나를 못 박는 자리.
+ * - `gate` — 통과 조건을 갖는 결정 지점. **`gates` 에 짝이 되는 레코드가 반드시 있다**
+ *   (`kind` 와 `gates` 를 따로 두면 한쪽만 지워져 조건 없는 게이트가 생긴다).
+ */
 export type ActivityKind = "task" | "milestone" | "gate";
 /** 템플릿 항목에 대한 결정. `undecided`가 남아 있으면 화면에서 계속 눈에 띈다. */
 export type Adoption = "adopted" | "na" | "undecided";
@@ -51,9 +58,24 @@ export interface TemplateItem {
 
 const REQUIREMENTS: readonly TemplateRequirement[] = ["required", "recommended", "conditional"];
 
+/** 활동 안의 체크리스트 한 줄. 계층은 여기서 멈춘다 — 3단계 하위 작업은 만들지 않는다. */
 export interface Deliverable {
   name: string;
   done: boolean;
+}
+
+/**
+ * 활동에 걸어 두는 파일 링크(v3).
+ *
+ * **파일을 문서에 담지 않고 경로만 가리킨다.** 담으면 `.cairn` 이 무거워지고,
+ * 파일 하나로 주고받는다는 포맷의 요지가 깨진다. 대신 경로는 깨질 수 있으므로
+ * 열지 못했을 때 조용히 넘어가지 않고 이유를 말한다.
+ */
+export interface FileRef {
+  /** 절대 경로. 상대 경로는 문서를 옮기는 순간 의미가 달라져서 받지 않는다. */
+  path: string;
+  /** 비우면 화면에서 파일명으로 보인다. */
+  label?: string;
 }
 
 /** 착수 제약. SNET = start no earlier than. */
@@ -83,6 +105,8 @@ export interface Activity {
   /** 외부 수행 주체(업체). 리드타임이 긴 활동은 대개 여기가 채워진다. */
   party?: string;
   deliverables?: Deliverable[];
+  /** 이 활동에 딸린 파일 링크. 경로만 들고 있고 내용은 담지 않는다. */
+  files?: FileRef[];
   notes?: string;
 }
 
@@ -154,6 +178,21 @@ const MIGRATIONS: Record<number, Migration> = {
   1: (doc, options) => {
     const ref = (doc.project as ProjectHead | undefined)?.templateRef;
     return { ...doc, template: options.resolveTemplate?.(ref) ?? [] };
+  },
+  // v2 → v3: `kind` 를 게이트와 맞춘다.
+  // v2 까지 `kind` 는 저장만 되고 아무도 읽지 않았다. 템플릿이 만든 게이트 활동조차
+  // `kind: "task"` 였다. 이제 게이트를 화면에서 만들고 지울 수 있게 되면서 둘이
+  // 어긋나면 조건 없는 게이트나 조건만 남은 활동이 생기므로, 여기서 한 번 맞춰 둔다.
+  // `files` 는 선택 필드라 붙일 것이 없다.
+  2: (doc) => {
+    const gated = new Set(
+      ((doc.gates as Gate[] | undefined) ?? []).map((g) => g.activityId),
+    );
+    if (gated.size === 0) return doc;
+    const activities = ((doc.activities as Activity[] | undefined) ?? []).map((a) =>
+      gated.has(a.id) && a.kind !== "gate" ? { ...a, kind: "gate" as const } : a,
+    );
+    return { ...doc, activities };
   },
 };
 
@@ -269,6 +308,38 @@ export function validate(raw: unknown): CairnDoc {
     if (a.deadline !== undefined && !isPlainDate(a.deadline)) {
       problems.push(`활동 '${a.id}'의 deadline이 잘못됐다: ${a.deadline}`);
     }
+    if (a.kind === "milestone" && a.duration !== 0) {
+      problems.push(`활동 '${a.id}'는 마일스톤인데 기간이 ${a.duration}이다 — 마일스톤은 0`);
+    }
+    if (a.deliverables !== undefined) {
+      if (!Array.isArray(a.deliverables)) problems.push(`활동 '${a.id}'의 deliverables가 배열이 아니다`);
+      else {
+        const names = new Set<string>();
+        for (const d of a.deliverables) {
+          if (typeof d?.name !== "string" || !d.name.trim()) {
+            problems.push(`활동 '${a.id}'의 산출물 이름이 비어 있다`);
+          } else if (names.has(d.name)) {
+            problems.push(`활동 '${a.id}'의 산출물 이름이 중복이다: ${d.name}`);
+          }
+          names.add(d?.name);
+        }
+      }
+    }
+    if (a.files !== undefined) {
+      if (!Array.isArray(a.files)) problems.push(`활동 '${a.id}'의 files가 배열이 아니다`);
+      else {
+        // 경로로 지우고 여니 같은 경로가 두 번 들어가면 어느 쪽인지 알 수 없다.
+        const paths = new Set<string>();
+        for (const f of a.files) {
+          if (typeof f?.path !== "string" || !f.path.trim()) {
+            problems.push(`활동 '${a.id}'의 파일 경로가 비어 있다`);
+          } else if (paths.has(f.path)) {
+            problems.push(`활동 '${a.id}'에 같은 파일이 두 번 걸려 있다: ${f.path}`);
+          }
+          paths.add(f?.path);
+        }
+      }
+    }
   }
 
   const linkIds = new Set<string>();
@@ -282,9 +353,36 @@ export function validate(raw: unknown): CairnDoc {
     if (!Number.isInteger(l.lag)) problems.push(`연결 '${l.id}'의 lag는 정수여야 한다: ${l.lag}`);
   }
 
+  const kindById = new Map(
+    (Array.isArray(doc?.activities) ? (doc.activities as Activity[]) : []).map((a) => [a.id, a.kind]),
+  );
+  const gatedIds = new Set<string>();
   for (const g of arr(doc?.gates, "gates") as Gate[]) {
     if (!activityIds.has(g.activityId)) {
       problems.push(`게이트가 없는 활동을 가리킨다: ${g.activityId}`);
+      continue;
+    }
+    if (gatedIds.has(g.activityId)) {
+      problems.push(`한 활동에 게이트가 둘이다: ${g.activityId}`);
+    }
+    gatedIds.add(g.activityId);
+    if (kindById.get(g.activityId) !== "gate") {
+      problems.push(`활동 '${g.activityId}'에 게이트가 있는데 kind가 'gate'가 아니다`);
+    }
+    const texts = new Set<string>();
+    for (const c of g.criteria ?? []) {
+      // 조건은 텍스트로 찾아 체크한다 — 같은 문장이 둘이면 어느 쪽이 켜졌는지 알 수 없다.
+      if (typeof c?.text !== "string" || !c.text.trim()) {
+        problems.push(`게이트 '${g.activityId}'의 조건 문장이 비어 있다`);
+      } else if (texts.has(c.text)) {
+        problems.push(`게이트 '${g.activityId}'의 조건이 중복이다: ${c.text}`);
+      }
+      texts.add(c?.text);
+    }
+  }
+  for (const [id, kind] of kindById) {
+    if (kind === "gate" && !gatedIds.has(id)) {
+      problems.push(`활동 '${id}'는 게이트인데 통과 조건 레코드가 없다`);
     }
   }
 

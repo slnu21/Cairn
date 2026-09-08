@@ -71,6 +71,34 @@ fn write_text_file(path: String, contents: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 활동에 걸린 파일을 OS 기본 프로그램으로 연다.
+///
+/// 플러그인(`tauri-plugin-opener`)을 쓰지 않는다 — 이 한 줄 때문에 의존성을 늘릴 이유가 없다.
+/// `cmd /C start` 이 아니라 `explorer.exe` 에 인자로 넘기는 이유는 경로에 `&` 같은 문자가
+/// 있어도 셸이 해석하지 않기 때문이다.
+///
+/// **없는 경로는 열기 전에 거절한다.** 링크는 파일이 옮겨지면 깨지고, 그때 조용히
+/// 아무 일도 일어나지 않으면 사용자는 앱이 고장 난 줄 안다.
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Err(format!("{}을(를) 찾을 수 없다 — 옮겼거나 지운 것 같다", p.display()));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&p)
+            .spawn()
+            .map_err(|e| io_err("열기", &p, e))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err(format!("이 플랫폼에서는 파일 열기를 지원하지 않는다: {}", p.display()))
+    }
+}
+
 fn recent_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
@@ -106,6 +134,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            open_path,
             read_recent,
             write_recent
         ])

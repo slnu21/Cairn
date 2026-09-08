@@ -62,14 +62,14 @@ const ACTIVITIES: Activity[] = [
   { id: "A2", phaseId: "P1", name: "현장 현황 조사", kind: "task", adoption: "adopted", status: "done", duration: 10, basis: "workdays", owner: "생산기술", templateItemId: "site-survey" },
   { id: "A3", phaseId: "P1", name: "검사 요구사항 정의", kind: "task", adoption: "adopted", status: "done", duration: 15, basis: "workdays", owner: "품질", templateItemId: "requirements" },
   { id: "A4", phaseId: "P1", name: "기술 조사·벤치마킹", kind: "task", adoption: "adopted", status: "done", duration: 8, basis: "workdays", owner: "PM", templateItemId: "tech-scan" },
-  { id: "A5", phaseId: "P1", name: "사양서 작성", kind: "task", adoption: "adopted", status: "done", duration: 10, basis: "workdays", owner: "PM", templateItemId: "spec" },
+  { id: "A5", phaseId: "P1", name: "사양서 작성", kind: "gate", adoption: "adopted", status: "done", duration: 10, basis: "workdays", owner: "PM", templateItemId: "spec" },
   { id: "N1", phaseId: "P1", name: "투자 타당성 검토", kind: "task", adoption: "na", naReason: "사내 설비 교체 예산으로 집행 — 별도 투자심의 대상 아님", status: "todo", duration: 10, basis: "workdays", templateItemId: "feasibility" },
 
   // ── P2 조달·계약 ────────────────────────────────────────────────────────
   { id: "B1", phaseId: "P2", name: "업체 롱리스트·사전접촉", kind: "task", adoption: "adopted", status: "done", duration: 10, basis: "workdays", owner: "구매", party: "5개사", templateItemId: "vendor-longlist" },
   { id: "B2", phaseId: "P2", name: "견적 요청·접수", kind: "task", adoption: "adopted", status: "doing", duration: 15, basis: "workdays", owner: "구매", party: "3개사", templateItemId: "rfq", notes: "회신 기한을 넘기면 제작 착수가 그대로 밀린다" },
   { id: "B3", phaseId: "P2", name: "기술 검토·업체 선정", kind: "task", adoption: "adopted", status: "todo", duration: 5, basis: "workdays", owner: "PM", templateItemId: "vendor-select" },
-  { id: "B4", phaseId: "P2", name: "구매 품의·계약", kind: "task", adoption: "adopted", status: "todo", duration: 5, basis: "workdays", owner: "구매", templateItemId: "contract" },
+  { id: "B4", phaseId: "P2", name: "구매 품의·계약", kind: "gate", adoption: "adopted", status: "todo", duration: 5, basis: "workdays", owner: "구매", templateItemId: "contract" },
   { id: "N2", phaseId: "P2", name: "수입 통관·관세 검토", kind: "task", adoption: "na", naReason: "국내 업체 조달 — 통관 없음", status: "todo", duration: 10, basis: "workdays", templateItemId: "customs" },
 
   // ── P3 제작·검수 ────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ const ACTIVITIES: Activity[] = [
   { id: "C1", phaseId: "P3", name: "장비 제작", kind: "task", adoption: "adopted", status: "todo", duration: 42, basis: "calendardays", party: "선정 업체", templateItemId: "manufacture" },
   { id: "C2", phaseId: "P3", name: "부대공사 설계", kind: "task", adoption: "adopted", status: "todo", duration: 10, basis: "workdays", owner: "설비", templateItemId: "utility-design" },
   { id: "C3", phaseId: "P3", name: "부대공사 시공", kind: "task", adoption: "adopted", status: "todo", duration: 13, basis: "workdays", party: "시공사", templateItemId: "utility-build" },
-  { id: "C4", phaseId: "P3", name: "FAT (업체 공장)", kind: "task", adoption: "adopted", status: "todo", duration: 5, basis: "workdays", owner: "품질", templateItemId: "fat" },
+  { id: "C4", phaseId: "P3", name: "FAT (업체 공장)", kind: "gate", adoption: "adopted", status: "todo", duration: 5, basis: "workdays", owner: "품질", templateItemId: "fat" },
   { id: "X2", phaseId: "P3", name: "예비품 확보 계획", kind: "task", adoption: "undecided", status: "todo", duration: 5, basis: "workdays", constraint: { type: "SNET", date: "2026-10-26" }, templateItemId: "spares" },
   { id: "N3", phaseId: "P3", name: "제작 중간 점검 방문", kind: "task", adoption: "na", naReason: "업체 주간 보고로 대체", status: "todo", duration: 2, basis: "workdays", templateItemId: "mid-inspection" },
 
@@ -91,7 +91,7 @@ const ACTIVITIES: Activity[] = [
 
   // ── P5 이관·안정화 ──────────────────────────────────────────────────────
   { id: "E1", phaseId: "P5", name: "작업표준·교육", kind: "task", adoption: "adopted", status: "todo", duration: 4, basis: "workdays", owner: "생산", templateItemId: "sop" },
-  { id: "E2", phaseId: "P5", name: "양산 이관", kind: "task", adoption: "adopted", status: "todo", duration: 4, basis: "workdays", owner: "PM", templateItemId: "handover" },
+  { id: "E2", phaseId: "P5", name: "양산 이관", kind: "gate", adoption: "adopted", status: "todo", duration: 4, basis: "workdays", owner: "PM", templateItemId: "handover" },
   { id: "E3", phaseId: "P5", name: "안정화 모니터링", kind: "task", adoption: "adopted", status: "todo", duration: 10, basis: "workdays", owner: "생산기술", templateItemId: "stabilize" },
   { id: "X3", phaseId: "P5", name: "백업·복구 절차", kind: "task", adoption: "undecided", status: "todo", duration: 4, basis: "workdays", constraint: { type: "SNET", date: "2026-12-21" }, templateItemId: "backup" },
 ];
@@ -166,7 +166,7 @@ const GATES: Gate[] = [
 ];
 
 export const EQUIPMENT_INTRO_DOC: CairnDoc = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   template: EQUIPMENT_INTRO_ITEMS,
   project: {
     name: "A라인 비전검사기 도입",

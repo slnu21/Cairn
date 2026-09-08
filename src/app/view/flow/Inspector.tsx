@@ -8,11 +8,32 @@
  */
 
 import { useState } from "react";
-import { setAdoption, setGateCriterion } from "../../core/decisions";
-import type { Adoption, CairnDoc, LinkType } from "../../core/doc";
-import { addLink, removeActivity, removeLink, updateActivity, updateLink } from "../../core/edit";
+import {
+  addGateCriterion,
+  removeGateCriterion,
+  setAdoption,
+  setGateCriterion,
+  updateGateCriterion,
+} from "../../core/decisions";
+import type { ActivityKind, Adoption, CairnDoc, LinkType } from "../../core/doc";
+import {
+  addDeliverable,
+  addFileRef,
+  addLink,
+  removeActivity,
+  removeDeliverable,
+  removeFileRef,
+  removeLink,
+  setActivityKind,
+  updateActivity,
+  updateDeliverable,
+  updateFileRef,
+  updateLink,
+} from "../../core/edit";
 import type { ScheduleResult } from "../../core/schedule";
 import { T } from "../theme";
+import { ChecklistEditor } from "./ChecklistEditor";
+import { FileLinks } from "./FileLinks";
 
 export interface InspectorProps {
   doc: CairnDoc;
@@ -20,7 +41,17 @@ export interface InspectorProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onChange: (next: CairnDoc) => void;
+  /** 파일 접근은 전부 `io/FileAdapter` 를 지난다 — 화면은 콜백만 받는다. */
+  canLinkFiles: boolean;
+  onPickFilePath: () => Promise<string | null>;
+  onOpenFilePath: (path: string) => Promise<void>;
 }
+
+const KINDS: ReadonlyArray<{ value: ActivityKind; label: string; hint: string }> = [
+  { value: "task", label: "작업", hint: "기간을 갖는 보통의 일" },
+  { value: "milestone", label: "마일스톤", hint: "기간 0 — 날짜 하나를 못 박는다" },
+  { value: "gate", label: "게이트", hint: "통과 조건을 갖는 결정 지점" },
+];
 
 const LINK_TYPES: ReadonlyArray<{ value: LinkType; label: string }> = [
   { value: "FS", label: "FS 끝나면 시작" },
@@ -75,7 +106,16 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-export function Inspector({ doc, result, selectedId, onSelect, onChange }: InspectorProps) {
+export function Inspector({
+  doc,
+  result,
+  selectedId,
+  onSelect,
+  onChange,
+  canLinkFiles,
+  onPickFilePath,
+  onOpenFilePath,
+}: InspectorProps) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<"pred" | "succ" | null>(null);
   const [naFor, setNaFor] = useState<string | null>(null);
@@ -90,6 +130,16 @@ export function Inspector({ doc, result, selectedId, onSelect, onChange }: Inspe
       setError(null);
       setAdding(null);
       setNaFor(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  /** 파일 접근은 실패가 흔하다(옮겼거나 지웠거나). 조용히 넘어가지 않고 배너에 띄운다. */
+  const attempt = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -111,6 +161,7 @@ export function Inspector({ doc, result, selectedId, onSelect, onChange }: Inspe
   const gate = doc.gates.find((g) => g.activityId === activity.id);
   const undecided = activity.adoption === "undecided";
   const linked = Boolean(activity.templateItemId);
+  const milestone = activity.kind === "milestone";
 
   const connectable = doc.activities.filter(
     (a) =>
@@ -224,6 +275,25 @@ export function Inspector({ doc, result, selectedId, onSelect, onChange }: Inspe
           </select>
         </Field>
 
+        <Field label="종류">
+          <select
+            value={activity.kind}
+            onChange={(e) => {
+              const next = e.target.value as ActivityKind;
+              if (activity.kind === "gate" && (gate?.criteria.length ?? 0) > 0) {
+                if (!confirm(`통과 조건 ${gate!.criteria.length}건이 함께 사라집니다. 계속할까요?`)) return;
+              }
+              apply(() => setActivityKind(doc, activity.id, next));
+            }}
+            style={input}
+            title={KINDS.find((k) => k.value === activity.kind)?.hint}
+          >
+            {KINDS.map((k) => (
+              <option key={k.value} value={k.value}>{k.label}</option>
+            ))}
+          </select>
+        </Field>
+
         <Field label="상태">
           <select
             value={activity.status}
@@ -242,19 +312,38 @@ export function Inspector({ doc, result, selectedId, onSelect, onChange }: Inspe
               type="number"
               min={0}
               value={activity.duration}
+              disabled={milestone}
               onChange={(e) => apply(() => updateActivity(doc, activity.id, { duration: Number(e.target.value) }))}
-              style={{ ...input, width: 64 }}
+              style={{ ...input, width: 64, ...(milestone ? { background: T.surfaceAlt, color: T.ink3 } : {}) }}
+              title={milestone ? "마일스톤은 기간이 0이다" : undefined}
             />
             <select
               value={activity.basis}
+              disabled={milestone}
               onChange={(e) => apply(() => updateActivity(doc, activity.id, { basis: e.target.value as typeof activity.basis }))}
-              style={input}
+              style={{ ...input, ...(milestone ? { background: T.surfaceAlt, color: T.ink3 } : {}) }}
               title="달력일은 주말에도 흐른다 — 외부 리드타임"
             >
               <option value="workdays">근무일</option>
               <option value="calendardays">달력일 (주말 포함)</option>
             </select>
           </span>
+        </Field>
+
+        <Field label="착수 제약">
+          <input
+            type="date"
+            value={activity.constraint?.date ?? ""}
+            onChange={(e) =>
+              apply(() =>
+                updateActivity(doc, activity.id, {
+                  constraint: e.target.value ? { type: "SNET", date: e.target.value } : null,
+                }),
+              )
+            }
+            style={input}
+            title="이 날보다 먼저 시작할 수 없다 (SNET). 비우면 제약 없음"
+          />
         </Field>
 
         <Field label="담당">
@@ -385,26 +474,51 @@ export function Inspector({ doc, result, selectedId, onSelect, onChange }: Inspe
           <h4 style={heading}>
             게이트 조건 ({gate.criteria.filter((c) => c.done).length}/{gate.criteria.length})
           </h4>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 12.5 }}>
-            {gate.criteria.map((c) => (
-              <li key={c.text} style={{ padding: "4px 0", borderBottom: `1px solid ${T.ruleFaint}` }}>
-                <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", color: c.done ? T.ink2 : T.ink }}>
-                  <input
-                    type="checkbox"
-                    checked={c.done}
-                    onChange={(e) => apply(() => setGateCriterion(doc, activity.id, c.text, e.target.checked))}
-                    style={{ marginTop: 2 }}
-                  />
-                  <span>
-                    {c.text}
-                    {c.required && !c.done && <span style={{ color: T.critical, fontSize: 11 }}> 필수</span>}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          {gate.criteria.length === 0 && (
+            <p style={{ margin: "0 0 5px", fontSize: 11.5, color: T.critical }}>
+              통과 조건이 없는 게이트입니다 — 무엇을 확인해야 통과인지 적어 두세요.
+            </p>
+          )}
+          <ChecklistEditor
+            items={gate.criteria}
+            placeholder="통과 조건 추가 (Enter)"
+            onToggle={(text, done) => apply(() => setGateCriterion(doc, activity.id, text, done))}
+            onRename={(text, next) => apply(() => updateGateCriterion(doc, activity.id, text, { text: next }))}
+            onRequired={(text, required) => apply(() => updateGateCriterion(doc, activity.id, text, { required }))}
+            onRemove={(text) => apply(() => removeGateCriterion(doc, activity.id, text))}
+            onAdd={(text) => apply(() => addGateCriterion(doc, activity.id, text))}
+          />
         </>
       )}
+
+      <h4 style={heading}>
+        산출물 ({(activity.deliverables ?? []).filter((d) => d.done).length}/
+        {(activity.deliverables ?? []).length})
+      </h4>
+      <ChecklistEditor
+        // 산출물의 식별자는 `name`, 게이트 조건은 `text` 다. 편집기는 한 벌이라 여기서 맞춘다.
+        items={(activity.deliverables ?? []).map((d) => ({ text: d.name, done: d.done }))}
+        placeholder="산출물 추가 (Enter)"
+        onToggle={(name, done) => apply(() => updateDeliverable(doc, activity.id, name, { done }))}
+        onRename={(name, next) => apply(() => updateDeliverable(doc, activity.id, name, { name: next }))}
+        onRemove={(name) => apply(() => removeDeliverable(doc, activity.id, name))}
+        onAdd={(name) => apply(() => addDeliverable(doc, activity.id, name))}
+      />
+
+      <h4 style={heading}>파일 ({(activity.files ?? []).length})</h4>
+      <FileLinks
+        files={activity.files ?? []}
+        canLink={canLinkFiles}
+        onPick={() =>
+          void attempt(async () => {
+            const path = await onPickFilePath();
+            if (path) onChange(addFileRef(doc, activity.id, path));
+          })
+        }
+        onOpen={(path) => void attempt(() => onOpenFilePath(path))}
+        onLabel={(path, label) => apply(() => updateFileRef(doc, activity.id, path, { label }))}
+        onRemove={(path) => apply(() => removeFileRef(doc, activity.id, path))}
+      />
 
       <h4 style={heading}>메모</h4>
       <textarea

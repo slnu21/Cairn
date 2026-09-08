@@ -6,7 +6,7 @@
  */
 
 import type { TemplateItem } from "./coverage";
-import type { Activity, Adoption, CairnDoc, Gate } from "./doc";
+import type { Activity, Adoption, CairnDoc, Gate, GateCriterion } from "./doc";
 
 export class DecisionError extends Error {
   constructor(message: string) {
@@ -123,6 +123,81 @@ export function setGateCriterion(
       };
     }),
   };
+}
+
+/** 게이트 하나를 새 조건 목록으로 갈아 끼운다. 아래 세 함수의 공통 뼈대. */
+function withCriteria(
+  doc: CairnDoc,
+  activityId: string,
+  next: (criteria: readonly GateCriterion[]) => GateCriterion[],
+): CairnDoc {
+  const gate = doc.gates.find((g) => g.activityId === activityId);
+  if (!gate) throw new DecisionError(`게이트를 찾을 수 없다: ${activityId}`);
+  return {
+    ...doc,
+    gates: doc.gates.map((g): Gate =>
+      g.activityId === activityId ? { ...g, criteria: next(g.criteria) } : g,
+    ),
+  };
+}
+
+/**
+ * 통과 조건을 하나 더한다.
+ *
+ * **문장이 곧 식별자다.** 조건을 체크·삭제할 때 텍스트로 찾으므로 같은 문장이 둘 있으면
+ * 어느 쪽이 켜졌는지 알 수 없다. 그래서 중복을 만들지 않고 여기서 막는다.
+ */
+export function addGateCriterion(
+  doc: CairnDoc,
+  activityId: string,
+  text: string,
+  required = true,
+): CairnDoc {
+  const trimmed = text.trim();
+  if (!trimmed) throw new DecisionError("통과 조건이 비어 있다");
+  return withCriteria(doc, activityId, (criteria) => {
+    if (criteria.some((c) => c.text === trimmed)) {
+      throw new DecisionError(`같은 통과 조건이 이미 있다: ${trimmed}`);
+    }
+    return [...criteria, { text: trimmed, required, done: false }];
+  });
+}
+
+/** 조건의 문장·필수 여부를 고친다. 체크 여부는 `setGateCriterion` 이 다룬다. */
+export function updateGateCriterion(
+  doc: CairnDoc,
+  activityId: string,
+  criterionText: string,
+  patch: { text?: string; required?: boolean },
+): CairnDoc {
+  const renamed = patch.text?.trim();
+  if (patch.text !== undefined && !renamed) throw new DecisionError("통과 조건은 비울 수 없다");
+  return withCriteria(doc, activityId, (criteria) => {
+    if (!criteria.some((c) => c.text === criterionText)) {
+      throw new DecisionError(`게이트 조건을 찾을 수 없다: ${criterionText}`);
+    }
+    if (renamed && renamed !== criterionText && criteria.some((c) => c.text === renamed)) {
+      throw new DecisionError(`같은 통과 조건이 이미 있다: ${renamed}`);
+    }
+    return criteria.map((c) =>
+      c.text === criterionText
+        ? { ...c, ...(renamed ? { text: renamed } : {}), ...(patch.required !== undefined ? { required: patch.required } : {}) }
+        : c,
+    );
+  });
+}
+
+export function removeGateCriterion(
+  doc: CairnDoc,
+  activityId: string,
+  criterionText: string,
+): CairnDoc {
+  return withCriteria(doc, activityId, (criteria) => {
+    if (!criteria.some((c) => c.text === criterionText)) {
+      throw new DecisionError(`게이트 조건을 찾을 수 없다: ${criterionText}`);
+    }
+    return criteria.filter((c) => c.text !== criterionText);
+  });
 }
 
 export interface GateStatus {

@@ -75,6 +75,17 @@ export function createBrowserAdapter(): FileAdapter {
 
   return {
     kind: "browser",
+    // 브라우저는 고른 파일의 실제 경로를 알려주지 않는다. 경로 없는 링크는
+    // 데스크톱에서 열리지 않으므로 아예 걸지 못하게 한다.
+    canLinkFiles: false,
+
+    async pickAnyFile(): Promise<string | null> {
+      throw new Error("브라우저에서는 파일 경로를 얻을 수 없다 — 데스크톱 앱에서 걸 것");
+    },
+
+    async openExternally(path: string): Promise<void> {
+      throw new Error(`브라우저에서는 파일을 열 수 없다 — 경로: ${path}`);
+    },
 
     async open(fileKind: FileKind = PROJECT_FILE): Promise<OpenedFile | null> {
       const { open } = pickers();

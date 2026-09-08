@@ -93,7 +93,8 @@ export function instantiateProject(
       id: item.id,
       phaseId: item.phaseId,
       name: item.name,
-      kind: "task",
+      // 통과 조건이 붙은 항목은 게이트다. `kind` 와 `gates` 는 짝으로 움직인다.
+      kind: item.gate && item.gate.length > 0 ? "gate" : "task",
       adoption: item.requirement === "required" ? "adopted" : "undecided",
       status: "todo",
       duration: item.duration,

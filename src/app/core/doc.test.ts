@@ -90,3 +90,103 @@ describe("calendarOf", () => {
     expect(calendarOf(EQUIPMENT_INTRO_DOC).holidays).toContain("2026-09-24");
   });
 });
+
+describe("v2 → v3 마이그레이션", () => {
+  /** v2 문서: 게이트 레코드는 있는데 kind 는 전부 task 였다. */
+  const v2 = () => {
+    const d = clone(EQUIPMENT_INTRO_DOC) as Record<string, any>;
+    d.schemaVersion = 2;
+    for (const a of d.activities) a.kind = "task";
+    return d;
+  };
+
+  it("게이트 레코드가 있는 활동의 kind 를 gate 로 맞춘다", () => {
+    const doc = migrate(v2());
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
+    const gated = new Set(doc.gates.map((g) => g.activityId));
+    expect(gated.size).toBeGreaterThan(0);
+    for (const a of doc.activities) {
+      expect(a.kind === "gate").toBe(gated.has(a.id));
+    }
+  });
+
+  it("게이트가 없는 v2 문서도 그대로 열린다", () => {
+    const d = v2();
+    d.gates = [];
+    const doc = migrate(d);
+    expect(doc.activities.every((a) => a.kind === "task")).toBe(true);
+  });
+
+  it("files 는 선택 필드라 v2 문서에 붙이지 않는다", () => {
+    const doc = migrate(v2());
+    expect(doc.activities.every((a) => a.files === undefined)).toBe(true);
+  });
+});
+
+describe("validate — 게이트와 종류", () => {
+  it("게이트 레코드가 있는데 kind 가 gate 가 아니면 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities.find((a) => a.id === "B4")!.kind = "task";
+    expect(() => validate(doc)).toThrow(/kind가 'gate'가 아니다/);
+  });
+
+  it("kind 가 gate 인데 통과 조건 레코드가 없으면 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.gates = doc.gates.filter((g) => g.activityId !== "B4");
+    expect(() => validate(doc)).toThrow(/통과 조건 레코드가 없다/);
+  });
+
+  it("한 활동에 게이트가 둘이면 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.gates.push(clone(doc.gates[0]));
+    expect(() => validate(doc)).toThrow(/게이트가 둘/);
+  });
+
+  it("같은 통과 조건이 둘이면 잡는다 — 문장으로 찾아 체크하기 때문이다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.gates[0].criteria.push(clone(doc.gates[0].criteria[0]));
+    expect(() => validate(doc)).toThrow(/조건이 중복/);
+  });
+
+  it("마일스톤인데 기간이 있으면 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].kind = "milestone";
+    expect(() => validate(doc)).toThrow(/마일스톤은 0/);
+  });
+});
+
+describe("validate — 산출물과 파일", () => {
+  it("산출물 이름 중복을 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].deliverables = [
+      { name: "회의록", done: false },
+      { name: "회의록", done: true },
+    ];
+    expect(() => validate(doc)).toThrow(/산출물 이름이 중복/);
+  });
+
+  it("빈 산출물 이름을 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].deliverables = [{ name: "  ", done: false }];
+    expect(() => validate(doc)).toThrow(/산출물 이름이 비어/);
+  });
+
+  it("같은 파일이 두 번 걸리면 잡는다 — 경로로 지우고 열기 때문이다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].files = [{ path: "/견적/A.pdf" }, { path: "/견적/A.pdf" }];
+    expect(() => validate(doc)).toThrow(/두 번 걸려/);
+  });
+
+  it("빈 파일 경로를 잡는다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].files = [{ path: "" }];
+    expect(() => validate(doc)).toThrow(/파일 경로가 비어/);
+  });
+
+  it("파일 링크가 붙은 문서는 통과한다", () => {
+    const doc = clone(EQUIPMENT_INTRO_DOC);
+    doc.activities[0].files = [{ path: "/견적/A.pdf", label: "A사 견적" }];
+    doc.activities[0].deliverables = [{ name: "회의록", done: false }];
+    expect(() => validate(doc)).not.toThrow();
+  });
+});

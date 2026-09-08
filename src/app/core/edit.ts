@@ -11,7 +11,19 @@
 import type { DurationBasis } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 import { DecisionError, nextActivityId } from "./decisions";
-import type { Activity, CairnDoc, Link, LinkType, Phase, ProjectHead } from "./doc";
+import type {
+  Activity,
+  ActivityKind,
+  CairnDoc,
+  Deliverable,
+  FileRef,
+  Link,
+  LinkType,
+  Phase,
+  ProjectHead,
+  StartConstraint,
+} from "./doc";
+import { isAbsolutePath } from "./files";
 import { findCycles } from "./schedule";
 
 /** 색각 이상 분리도 검증을 통과한 조합. `docs/pitfalls.md` 참조. */
@@ -52,13 +64,19 @@ export function addActivity(doc: CairnDoc, input: NewActivityInput): { doc: Cair
   return { doc: { ...doc, activities: [...doc.activities, activity] }, id: activity.id };
 }
 
-/** 채택 여부·사유는 받지 않는다 — 그건 `decisions.setAdoption` 의 일이다. */
+/**
+ * 채택 여부·사유는 받지 않는다 — 그건 `decisions.setAdoption` 의 일이다.
+ * 종류(`kind`)도 여기가 아니라 `setActivityKind` 다 — 게이트 레코드가 같이 따라와야 한다.
+ *
+ * `deadline`·`constraint` 에 `null` 을 주면 **지운다**. `undefined` 는 "안 건드림"이라
+ * 지우는 뜻을 담을 수 없어 둘을 나눈다.
+ */
 export type ActivityPatch = Partial<
-  Pick<
-    Activity,
-    "name" | "phaseId" | "duration" | "basis" | "status" | "owner" | "party" | "notes" | "constraint" | "deadline" | "kind"
-  >
->;
+  Pick<Activity, "name" | "phaseId" | "duration" | "basis" | "status" | "owner" | "party" | "notes">
+> & {
+  deadline?: PlainDate | null;
+  constraint?: StartConstraint | null;
+};
 
 export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch): CairnDoc {
   const activity = doc.activities.find((a) => a.id === id);
@@ -73,6 +91,11 @@ export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch):
   if (patch.duration !== undefined && (!Number.isInteger(patch.duration) || patch.duration < 0)) {
     throw new DecisionError(`기간은 0 이상 정수여야 한다: ${patch.duration}`);
   }
+  // 마일스톤은 날짜 하나를 못 박는 자리다. 기간을 주고 싶으면 종류부터 바꿔야 한다 —
+  // 조용히 0으로 되돌리면 입력한 값이 어디로 갔는지 알 수 없다.
+  if (patch.duration !== undefined && patch.duration !== 0 && activity.kind === "milestone") {
+    throw new DecisionError("마일스톤은 기간이 0이다 — 기간을 주려면 종류를 작업으로 바꿀 것");
+  }
   if (patch.deadline !== undefined && patch.deadline !== null && !isPlainDate(patch.deadline)) {
     throw new DecisionError(`목표일이 날짜가 아니다: ${patch.deadline}`);
   }
@@ -84,17 +107,180 @@ export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch):
     ...doc,
     activities: doc.activities.map((a) => {
       if (a.id !== id) return a;
-      const next: Activity = { ...a, ...patch };
+      const next: Activity = { ...a, ...patch } as Activity;
       if (patch.name !== undefined) next.name = patch.name.trim();
       // 빈 문자열로 지우는 경우를 필드에서 아예 없앤다 — 저장 파일이 지저분해진다
       for (const key of ["owner", "party", "notes"] as const) {
         if (patch[key] !== undefined && !patch[key]?.trim()) delete next[key];
       }
-      if (patch.deadline === undefined) return next;
-      if (!patch.deadline) delete next.deadline;
+      if (patch.deadline !== undefined && !patch.deadline) delete next.deadline;
+      if (patch.constraint !== undefined && !patch.constraint) delete next.constraint;
       return next;
     }),
   };
+}
+
+/**
+ * 활동의 종류를 바꾼다. **게이트 레코드가 함께 따라온다** —
+ * `kind: "gate"` 인데 통과 조건이 없거나, 조건만 남고 종류가 작업인 상태를 만들지 않는다.
+ *
+ * 게이트에서 벗어나면 조건 목록은 사라진다. 되돌릴 수 없으므로 화면에서 한 번 묻는다.
+ */
+export function setActivityKind(doc: CairnDoc, id: string, kind: ActivityKind): CairnDoc {
+  const activity = doc.activities.find((a) => a.id === id);
+  if (!activity) throw new DecisionError(`활동을 찾을 수 없다: ${id}`);
+  if (activity.kind === kind) return doc;
+
+  const activities = doc.activities.map((a) =>
+    a.id === id ? { ...a, kind, ...(kind === "milestone" ? { duration: 0 } : {}) } : a,
+  );
+  const gates =
+    kind === "gate"
+      ? doc.gates.some((g) => g.activityId === id)
+        ? doc.gates
+        : [...doc.gates, { activityId: id, criteria: [] }]
+      : doc.gates.filter((g) => g.activityId !== id);
+
+  return { ...doc, activities, gates };
+}
+
+// ── 산출물 체크리스트 ────────────────────────────────────────────────────────
+//
+// 계층은 여기서 멈춘다(`단계 → 활동 → 체크리스트`). 이름이 곧 식별자라 중복을 막는다 —
+// 게이트 조건과 같은 이유다.
+
+function withDeliverables(
+  doc: CairnDoc,
+  id: string,
+  next: (list: readonly Deliverable[]) => Deliverable[],
+): CairnDoc {
+  const activity = doc.activities.find((a) => a.id === id);
+  if (!activity) throw new DecisionError(`활동을 찾을 수 없다: ${id}`);
+  const list = next(activity.deliverables ?? []);
+  return {
+    ...doc,
+    activities: doc.activities.map((a) => {
+      if (a.id !== id) return a;
+      const updated: Activity = { ...a, deliverables: list };
+      // 빈 목록은 필드째 지운다 — 저장 파일에 `"deliverables": []` 가 남지 않게.
+      if (list.length === 0) delete updated.deliverables;
+      return updated;
+    }),
+  };
+}
+
+export function addDeliverable(doc: CairnDoc, id: string, name: string): CairnDoc {
+  const trimmed = name.trim();
+  if (!trimmed) throw new DecisionError("산출물 이름이 비어 있다");
+  return withDeliverables(doc, id, (list) => {
+    if (list.some((d) => d.name === trimmed)) {
+      throw new DecisionError(`같은 산출물이 이미 있다: ${trimmed}`);
+    }
+    return [...list, { name: trimmed, done: false }];
+  });
+}
+
+export function updateDeliverable(
+  doc: CairnDoc,
+  id: string,
+  name: string,
+  patch: { name?: string; done?: boolean },
+): CairnDoc {
+  const renamed = patch.name?.trim();
+  if (patch.name !== undefined && !renamed) throw new DecisionError("산출물 이름은 비울 수 없다");
+  return withDeliverables(doc, id, (list) => {
+    if (!list.some((d) => d.name === name)) {
+      throw new DecisionError(`산출물을 찾을 수 없다: ${name}`);
+    }
+    if (renamed && renamed !== name && list.some((d) => d.name === renamed)) {
+      throw new DecisionError(`같은 산출물이 이미 있다: ${renamed}`);
+    }
+    return list.map((d) =>
+      d.name === name
+        ? { ...d, ...(renamed ? { name: renamed } : {}), ...(patch.done !== undefined ? { done: patch.done } : {}) }
+        : d,
+    );
+  });
+}
+
+export function removeDeliverable(doc: CairnDoc, id: string, name: string): CairnDoc {
+  return withDeliverables(doc, id, (list) => {
+    if (!list.some((d) => d.name === name)) {
+      throw new DecisionError(`산출물을 찾을 수 없다: ${name}`);
+    }
+    return list.filter((d) => d.name !== name);
+  });
+}
+
+// ── 파일 링크 ────────────────────────────────────────────────────────────────
+//
+// 경로만 들고 있고 내용은 담지 않는다. **경로가 곧 식별자다** — 같은 파일을 두 번 걸면
+// 어느 쪽을 지우는지 알 수 없다.
+
+function withFiles(
+  doc: CairnDoc,
+  id: string,
+  next: (list: readonly FileRef[]) => FileRef[],
+): CairnDoc {
+  const activity = doc.activities.find((a) => a.id === id);
+  if (!activity) throw new DecisionError(`활동을 찾을 수 없다: ${id}`);
+  const list = next(activity.files ?? []);
+  return {
+    ...doc,
+    activities: doc.activities.map((a) => {
+      if (a.id !== id) return a;
+      const updated: Activity = { ...a, files: list };
+      if (list.length === 0) delete updated.files;
+      return updated;
+    }),
+  };
+}
+
+export function addFileRef(doc: CairnDoc, id: string, path: string, label?: string): CairnDoc {
+  const trimmed = path.trim();
+  if (!trimmed) throw new DecisionError("파일 경로가 비어 있다");
+  if (!isAbsolutePath(trimmed)) {
+    throw new DecisionError(`전체 경로가 필요하다 — 상대 경로는 문서를 옮기면 깨진다: ${trimmed}`);
+  }
+  return withFiles(doc, id, (list) => {
+    if (list.some((f) => f.path === trimmed)) {
+      throw new DecisionError(`이미 걸려 있는 파일이다: ${trimmed}`);
+    }
+    const ref: FileRef = { path: trimmed };
+    if (label?.trim()) ref.label = label.trim();
+    return [...list, ref];
+  });
+}
+
+/** 라벨만 고친다. 경로를 바꾸는 것은 다른 파일이므로 지우고 다시 건다. */
+export function updateFileRef(
+  doc: CairnDoc,
+  id: string,
+  path: string,
+  patch: { label?: string | null },
+): CairnDoc {
+  return withFiles(doc, id, (list) => {
+    if (!list.some((f) => f.path === path)) {
+      throw new DecisionError(`걸려 있지 않은 파일이다: ${path}`);
+    }
+    return list.map((f) => {
+      if (f.path !== path) return f;
+      const next: FileRef = { ...f };
+      const label = patch.label?.trim();
+      if (label) next.label = label;
+      else delete next.label;
+      return next;
+    });
+  });
+}
+
+export function removeFileRef(doc: CairnDoc, id: string, path: string): CairnDoc {
+  return withFiles(doc, id, (list) => {
+    if (!list.some((f) => f.path === path)) {
+      throw new DecisionError(`걸려 있지 않은 파일이다: ${path}`);
+    }
+    return list.filter((f) => f.path !== path);
+  });
 }
 
 /** 활동을 지우면 그 활동에 걸린 연결과 게이트도 함께 사라진다. */
