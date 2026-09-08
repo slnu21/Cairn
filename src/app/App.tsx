@@ -472,6 +472,7 @@ export function App() {
               today={today}
               selectedId={selectedId}
               onSelect={setSelectedId}
+              onChange={edit}
             />
             <Inspector
               doc={doc}

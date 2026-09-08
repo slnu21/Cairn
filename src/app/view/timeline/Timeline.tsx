@@ -4,12 +4,14 @@
  * 흐름 지도가 "무엇과 이어지나"를 답한다면 여기는 "언제인가"를 답한다.
  * 관계는 그리지 않는다 — 그건 흐름 지도의 일이고, 여기서 또 그리면 둘 다 지저분해진다.
  *
- * 막대를 끌어 옮기는 편집은 v0.7 이후다. 지금은 읽기 전용.
+ * 막대를 끌면 **놓기 전에 무엇이 밀리는지 먼저 보여준다.** 계산은 전부
+ * `core/preview.previewMove` 에 있고 여기서는 좌표 → 날짜 변환과 그리기만 한다.
  */
 
-import { useEffect, useRef } from "react";
-import type { PlainDate } from "../../core/date";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addDays, type PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
+import { describeMove, previewMove, type MovePreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
 import { createScale, monthTicks, padDomain } from "../flow/scale";
 import { T } from "../theme";
@@ -21,15 +23,56 @@ export interface TimelineProps {
   today: PlainDate;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** 주지 않으면 읽기 전용이다 — 막대를 끌 수 없다. */
+  onChange?: (next: CairnDoc) => void;
 }
 
 const NAME_WIDTH = 232;
 const ROW = 30;
 const HEADER = 28;
+/** 이만큼 움직이기 전에는 끌기가 아니라 클릭으로 본다. */
+const DRAG_THRESHOLD_PX = 3;
 
-export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }: TimelineProps) {
+interface DragState {
+  id: string;
+  pointerId: number;
+  originClientX: number;
+  originStart: PlainDate;
+  dayDelta: number;
+  moved: boolean;
+}
+
+export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, onChange }: TimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  const [drag, setDrag] = useState<DragState | null>(null);
+
+  // 후보 문서에 `schedule()` 을 돌린 결과. 끌린 날이 바뀔 때만 다시 계산한다.
+  // `today` 를 App 과 똑같이 넘긴다 — 옵션이 갈리면 "밀렸다"가 화면과 어긋난다.
+  const preview: MovePreview | null = useMemo(() => {
+    if (!drag || !drag.moved) return null;
+    try {
+      return previewMove(doc, result, drag.id, addDays(drag.originStart, drag.dayDelta), { today });
+    } catch {
+      // 끌던 중에 문서가 바뀌어 활동이 사라지는 경우. 미리보기만 접는다.
+      return null;
+    }
+  }, [drag, doc, result, today]);
+
+  // 끌던 중 Esc 로 취소. 놓기 전이면 문서는 손대지 않았으므로 상태만 버리면 된다.
+  useEffect(() => {
+    if (!drag) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrag(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drag]);
+
+  const commitDrag = () => {
+    if (preview?.changed) onChange?.(preview.next);
+    setDrag(null);
+  };
 
   const domain = padDomain(result.projectStart, result.projectFinish);
   const scale = createScale(domain.start, domain.end, pxPerDay);
@@ -92,6 +135,30 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
         </div>
       </div>
 
+      {preview && (
+        <div
+          style={{
+            position: "sticky",
+            top: HEADER,
+            left: 0,
+            zIndex: 6,
+            width: NAME_WIDTH + 420,
+            margin: "6px 0 0 12px",
+            padding: "6px 11px",
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: 1.5,
+            background: preview.newlyOverdue.length > 0 ? "#FCF3F1" : T.surfaceAlt,
+            border: `1px solid ${preview.newlyOverdue.length > 0 ? "#E8C9C4" : T.rule}`,
+            color: preview.newlyOverdue.length > 0 ? T.critical : T.ink2,
+            pointerEvents: "none",
+          }}
+        >
+          <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeMove(preview)}
+          <span style={{ color: T.ink3 }}> · 놓으면 확정, Esc 취소</span>
+        </div>
+      )}
+
       {rows.map((row) => {
         if (row.kind === "phase") {
           return (
@@ -122,25 +189,37 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
         const activity = doc.activities.find((a) => a.id === row.id)!;
         const s = result.byId[row.id];
         const phase = doc.phases.find((p) => p.id === activity.phaseId)!;
-        const x = scale.x(s.es);
-        const w = Math.max(6, scale.span(s.es, s.ef));
         const undecided = activity.adoption === "undecided";
+
+        // 끌리는 중이면 **요청한 자리가 아니라 실제로 앉는 자리**를 그린다.
+        // 요청한 자리에 그리면 놓는 순간 막대가 튀어서 어디로 갔는지 알 수 없다.
+        const dragging = drag?.moved === true && drag.id === row.id;
+        const after = preview?.nextResult.byId[row.id];
+        const moved = preview?.shifted.find((m) => m.activityId === row.id);
+        // 미리보기가 떠 있는 동안에는 **모든 줄이 후보 일정으로** 그려진다.
+        // 끌린 막대만 움직이면 "이게 밀리면 다 밀린다"가 보이지 않는다.
+        const shown = after ?? s;
+        const x = scale.x(shown.es);
+        const w = Math.max(6, scale.span(shown.es, shown.ef));
         // 미결정은 선·후행이 없어 총여유가 프로젝트 끝까지로 잡힌다. 그 폭을 그리면
         // 화면이 빗금으로 덮이고, 라벨까지 그만큼 밀려 화면 밖으로 나간다.
-        const ghost = !undecided && s.totalFloat > 0 ? s.totalFloat * pxPerDay * 1.4 : 0;
+        const ghost = !undecided && shown.totalFloat > 0 ? shown.totalFloat * pxPerDay * 1.4 : 0;
         const selected = row.id === selectedId;
+        const overdue = preview?.newlyOverdue.includes(row.id) ?? false;
+        const tightened = preview?.newlyCritical.includes(row.id) ?? false;
 
         return (
           <div
             key={row.id}
-            onClick={() => onSelect(row.id)}
+            // 끌고 난 뒤의 mouseup 까지 클릭으로 세면 놓을 때마다 선택이 튄다.
+            onClick={() => { if (!drag?.moved) onSelect(row.id); }}
             style={{
               display: "flex",
               minWidth: "min-content",
               height: ROW,
               borderBottom: `1px solid ${T.ruleFaint}`,
               cursor: "pointer",
-              background: selected ? "#F4F8FD" : undefined,
+              background: dragging ? "#EEF4FC" : moved ? "#FBF7F1" : selected ? "#F4F8FD" : undefined,
             }}
           >
             <div
@@ -180,8 +259,59 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                   }}
                 />
               )}
+              {/* 원래 자리 — 끌린 막대와 따라 밀리는 막대 뒤에 흔적으로 남긴다.
+                  어디서 얼마나 왔는지가 보여야 "얼마나 밀리나"를 눈으로 읽을 수 있다. */}
+              {(dragging || moved) && (
+                <span
+                  style={{
+                    position: "absolute",
+                    left: scale.x(s.es),
+                    top: 7,
+                    width: Math.max(6, scale.span(s.es, s.ef)),
+                    height: 16,
+                    borderRadius: 3,
+                    border: `1px dashed ${T.ghost}`,
+                    background: "transparent",
+                  }}
+                />
+              )}
               {/* 마일스톤은 폭이 없다. 6px 막대로 그리면 짧은 활동과 구별이 안 되므로 마름모로. */}
               <span
+                onPointerDown={(e) => {
+                  if (!onChange || e.button !== 0) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  // 포인터가 이미 사라졌으면 던진다. 이벤트 핸들러에서 던지면 React 가
+                  // 트리를 통째로 버려 화면이 백지가 된다 — 캡처는 편의지 필수가 아니다.
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    /* 캡처 없이도 같은 요소 위에서는 끌린다 */
+                  }
+                  setDrag({
+                    id: row.id,
+                    pointerId: e.pointerId,
+                    originClientX: e.clientX,
+                    originStart: s.es,
+                    dayDelta: 0,
+                    moved: false,
+                  });
+                }}
+                onPointerMove={(e) => {
+                  if (!drag || drag.id !== row.id || drag.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - drag.originClientX;
+                  if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+                  const dayDelta = Math.round(dx / pxPerDay);
+                  if (drag.moved && dayDelta === drag.dayDelta) return;
+                  setDrag({ ...drag, dayDelta, moved: true });
+                }}
+                onPointerUp={(e) => {
+                  if (!drag || drag.id !== row.id) return;
+                  e.stopPropagation();
+                  commitDrag();
+                }}
+                onPointerCancel={() => setDrag(null)}
+                title={onChange ? "끌어서 착수일 옮기기 (Esc 취소)" : undefined}
                 style={
                   activity.kind === "milestone"
                     ? {
@@ -193,6 +323,8 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                         transform: "rotate(45deg)",
                         background: undecided ? "transparent" : phase.color,
                         border: `1.4px ${undecided ? "dashed" : "solid"} ${undecided ? T.critical : phase.color}`,
+                        cursor: onChange ? (dragging ? "grabbing" : "grab") : undefined,
+                        touchAction: "none",
                       }
                     : {
                         position: "absolute",
@@ -202,8 +334,14 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                         height: 16,
                         borderRadius: 3,
                         background: undecided ? "transparent" : phase.color,
-                        border: undecided ? `1.4px dashed ${T.critical}` : undefined,
+                        border: undecided
+                          ? `1.4px dashed ${T.critical}`
+                          : dragging
+                            ? `1.4px solid ${T.ink}`
+                            : undefined,
                         opacity: activity.status === "todo" && !undecided ? 0.55 : 1,
+                        cursor: onChange ? (dragging ? "grabbing" : "grab") : undefined,
+                        touchAction: "none",
                       }
                 }
               />
@@ -213,17 +351,21 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect }:
                   left: x + w + ghost + 8,
                   top: 6,
                   fontSize: 11,
-                  color: T.ink2,
+                  color: overdue ? T.critical : tightened ? T.warn : T.ink2,
+                  fontWeight: overdue || tightened ? 600 : 400,
                   whiteSpace: "nowrap",
                 }}
               >
                 {activity.kind === "milestone"
-                  ? s.es.slice(5).replace("-", "/")
-                  : `${s.es.slice(5).replace("-", "/")}–${s.ef.slice(5).replace("-", "/")}`}
-                {!undecided && s.totalFloat > 0 && ` · 여유 ${s.totalFloat}일`}
-                {s.totalFloat < 0 && ` · ${-s.totalFloat}일 초과`}
+                  ? shown.es.slice(5).replace("-", "/")
+                  : `${shown.es.slice(5).replace("-", "/")}–${shown.ef.slice(5).replace("-", "/")}`}
+                {moved && ` · +${moved.days}일 밀림`}
+                {!undecided && shown.totalFloat > 0 && ` · 여유 ${shown.totalFloat}일`}
+                {shown.totalFloat < 0 && ` · ${-shown.totalFloat}일 초과`}
                 {undecided && " · 미결정 (채택 전이라 일정은 임시)"}
                 {activity.basis === "calendardays" && " · 달력"}
+                {overdue && " · 목표일 초과"}
+                {tightened && !overdue && " · 여유 소진"}
               </span>
             </div>
           </div>
