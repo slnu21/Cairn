@@ -5,7 +5,13 @@
  * 업로드/다운로드로 떨어진다. 떨어져도 앱은 계속 동작한다.
  */
 
-import { CAIRN_FILTER, type FileAdapter, type OpenedFile, type SaveTarget } from "./FileAdapter";
+import {
+  PROJECT_FILE,
+  type FileAdapter,
+  type FileKind,
+  type OpenedFile,
+  type SaveTarget,
+} from "./FileAdapter";
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 interface FsaWritable {
@@ -21,8 +27,9 @@ type OpenPicker = (opts?: Record<string, unknown>) => Promise<FsaFileHandle[]>;
 type SavePicker = (opts?: Record<string, unknown>) => Promise<FsaFileHandle>;
 
 const RECENT_KEY = "cairn.recent";
-const PICKER_TYPES = [
-  { description: CAIRN_FILTER.name, accept: { "application/json": [".cairn"] } },
+
+const pickerTypes = (kind: FileKind) => [
+  { description: kind.name, accept: { "application/json": [`.${kind.extension}`] } },
 ];
 
 function pickers(): { open?: OpenPicker; save?: SavePicker } {
@@ -44,11 +51,11 @@ function download(name: string, text: string): void {
   URL.revokeObjectURL(url);
 }
 
-function pickViaInput(): Promise<File | null> {
+function pickViaInput(kind: FileKind): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".cairn,application/json";
+    input.accept = `.${kind.extension},application/json`;
     input.onchange = () => resolve(input.files?.[0] ?? null);
     // 취소는 이벤트가 없는 브라우저가 있다. 그 경우 Promise 가 남지만 부작용은 없다.
     input.click();
@@ -69,11 +76,11 @@ export function createBrowserAdapter(): FileAdapter {
   return {
     kind: "browser",
 
-    async open(): Promise<OpenedFile | null> {
+    async open(fileKind: FileKind = PROJECT_FILE): Promise<OpenedFile | null> {
       const { open } = pickers();
       if (open) {
         try {
-          const [handle] = await open({ multiple: false, types: PICKER_TYPES });
+          const [handle] = await open({ multiple: false, types: pickerTypes(fileKind) });
           if (!handle) return null;
           const text = await (await handle.getFile()).text();
           return { path: remember(handle), name: handle.name, text };
@@ -82,7 +89,7 @@ export function createBrowserAdapter(): FileAdapter {
           throw e;
         }
       }
-      const file = await pickViaInput();
+      const file = await pickViaInput(fileKind);
       if (!file) return null;
       return { path: `browser:0:${file.name}`, name: file.name, text: await file.text() };
     },
@@ -97,7 +104,11 @@ export function createBrowserAdapter(): FileAdapter {
       return { path, name: handle.name, text };
     },
 
-    async save(target: SaveTarget, text: string): Promise<string | null> {
+    async save(
+      target: SaveTarget,
+      text: string,
+      fileKind: FileKind = PROJECT_FILE,
+    ): Promise<string | null> {
       const existing = target.path ? handles.get(target.path) : undefined;
       if (existing) {
         const writable = await existing.createWritable();
@@ -109,7 +120,10 @@ export function createBrowserAdapter(): FileAdapter {
       const { save } = pickers();
       if (save) {
         try {
-          const handle = await save({ suggestedName: target.suggestedName, types: PICKER_TYPES });
+          const handle = await save({
+            suggestedName: target.suggestedName,
+            types: pickerTypes(fileKind),
+          });
           const writable = await handle.createWritable();
           await writable.write(text);
           await writable.close();

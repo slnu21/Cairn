@@ -9,7 +9,7 @@ import {
   setAdoption,
   setGateCriterion,
 } from "./decisions";
-import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_TEMPLATE } from "./fixtures/equipmentIntro";
+import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_ITEMS } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
 import { validate } from "./doc";
 
@@ -85,7 +85,7 @@ describe("instantiateTemplateItem", () => {
   });
 
   it("이미 있는 항목을 두 번 만들지 않는다", () => {
-    const existing = EQUIPMENT_INTRO_TEMPLATE.find((t) => t.id === "spares")!;
+    const existing = EQUIPMENT_INTRO_ITEMS.find((t) => t.id === "spares")!;
     expect(() => instantiateTemplateItem(doc, existing, { adoption: "adopted" })).toThrow(/이미/);
   });
 
@@ -164,7 +164,7 @@ describe("결정이 커버리지와 일정에 그대로 반영된다", () => {
     next = setAdoption(next, "X2", "na", "업체 유지보수 계약에 포함");
     next = setAdoption(next, "X3", "adopted");
 
-    const cov = coverage(next, EQUIPMENT_INTRO_TEMPLATE);
+    const cov = coverage(next);
     expect(cov.undecided).toBe(0);
     expect(cov.adopted).toBe(22);
     expect(cov.na).toBe(5);

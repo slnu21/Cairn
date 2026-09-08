@@ -3,7 +3,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 
-import { CAIRN_FILTER, type FileAdapter, type OpenedFile, type SaveTarget } from "./FileAdapter";
+import {
+  PROJECT_FILE,
+  type FileAdapter,
+  type FileKind,
+  type OpenedFile,
+  type SaveTarget,
+} from "./FileAdapter";
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 function baseName(path: string): string {
@@ -20,20 +26,23 @@ export function createTauriAdapter(): FileAdapter {
   return {
     kind: "tauri",
 
-    async open() {
-      const picked = await openDialog({ multiple: false, filters: [CAIRN_FILTER] });
+    async open(fileKind: FileKind = PROJECT_FILE) {
+      const picked = await openDialog({
+        multiple: false,
+        filters: [{ name: fileKind.name, extensions: [fileKind.extension] }],
+      });
       if (typeof picked !== "string") return null;
       return openPath(picked);
     },
 
     openPath,
 
-    async save(target: SaveTarget, text: string) {
+    async save(target: SaveTarget, text: string, fileKind: FileKind = PROJECT_FILE) {
       let path = target.path;
       if (!path) {
         const picked = await saveDialog({
           defaultPath: target.suggestedName,
-          filters: [CAIRN_FILTER],
+          filters: [{ name: fileKind.name, extensions: [fileKind.extension] }],
         });
         if (typeof picked !== "string") return null;
         path = picked;

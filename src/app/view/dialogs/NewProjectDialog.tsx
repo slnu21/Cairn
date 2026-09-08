@@ -1,0 +1,233 @@
+/**
+ * 새 프로젝트 — 템플릿을 고르는 자리.
+ *
+ * 이 앱에서 프로젝트는 템플릿의 인스턴스다. 그러니 시작은 "무엇을 만들까"가 아니라
+ * "어떤 종류의 프로젝트인가"를 고르는 것이어야 한다.
+ */
+
+import { useEffect, useState } from "react";
+import { todayLocal, type PlainDate } from "../../core/date";
+import type { CairnDoc } from "../../core/doc";
+import { blankProject, instantiateProject, type ProjectTemplate } from "../../core/template";
+import { BUILT_IN_TEMPLATES } from "../../core/templates";
+import { T } from "../theme";
+
+export interface NewProjectDialogProps {
+  open: boolean;
+  /** 사용자가 가져온 템플릿 파일이 있으면 함께 보여준다. */
+  extraTemplates?: readonly ProjectTemplate[];
+  onCancel: () => void;
+  onCreate: (doc: CairnDoc) => void;
+  onImportTemplate: () => void;
+}
+
+const BLANK = "__blank__";
+
+const input: React.CSSProperties = {
+  border: `1px solid ${T.rule}`,
+  borderRadius: 5,
+  padding: "5px 8px",
+  font: "inherit",
+  fontSize: 13,
+  width: "100%",
+  background: T.surface,
+  color: T.ink,
+};
+
+export function NewProjectDialog({
+  open,
+  extraTemplates = [],
+  onCancel,
+  onCreate,
+  onImportTemplate,
+}: NewProjectDialogProps) {
+  const templates = [...BUILT_IN_TEMPLATES, ...extraTemplates];
+  const [templateId, setTemplateId] = useState<string>(templates[0]?.id ?? BLANK);
+  const [name, setName] = useState("");
+  const [start, setStart] = useState<PlainDate>(todayLocal());
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setStart(todayLocal());
+    setTemplateId(templates[0]?.id ?? BLANK);
+    // templates 는 렌더마다 새 배열이라 의존성에 넣지 않는다 — 열릴 때 한 번이면 된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onCancel]);
+
+  if (!open) return null;
+
+  const selected = templates.find((t) => t.id === templateId);
+  const trimmed = name.trim();
+
+  const create = () => {
+    if (!trimmed) return;
+    onCreate(
+      selected
+        ? instantiateProject(selected, { name: trimmed, start })
+        : blankProject({ name: trimmed, start }),
+    );
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="새 프로젝트"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(17, 26, 35, 0.35)",
+        display: "grid",
+        placeItems: "center",
+        zIndex: 100,
+        padding: 24,
+      }}
+    >
+      <div
+        style={{
+          background: T.paper,
+          border: `1px solid ${T.rule}`,
+          borderRadius: 10,
+          width: "min(860px, 100%)",
+          maxHeight: "min(680px, 90vh)",
+          display: "flex",
+          flexDirection: "column",
+          boxShadow: "0 12px 40px rgba(17,26,35,.22)",
+        }}
+      >
+        <header style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${T.rule}`, background: T.surface, borderRadius: "10px 10px 0 0" }}>
+          <h2 style={{ margin: "0 0 3px", fontSize: 16, letterSpacing: "-0.015em" }}>새 프로젝트</h2>
+          <p style={{ margin: 0, fontSize: 12.5, color: T.ink2 }}>
+            템플릿을 고르면 단계·활동·기본 소요·선후 관계·게이트 조건이 한 번에 깔립니다.
+            <strong style={{ color: T.ink }}> 필수 항목은 채택으로, 권장·조건부 항목은 미결정으로</strong> 시작합니다.
+          </p>
+        </header>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 0, flex: 1, minHeight: 0 }}>
+          <div style={{ overflow: "auto", padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(228px, 1fr))", gap: 10, alignContent: "start" }}>
+            {templates.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTemplateId(t.id)}
+                style={card(templateId === t.id)}
+              >
+                <span style={{ fontWeight: 600, fontSize: 13, letterSpacing: "-0.01em" }}>{t.name}</span>
+                <span style={{ color: T.ink2, fontSize: 12, marginTop: 4, minHeight: 46, display: "block" }}>
+                  {t.description}
+                </span>
+                <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>
+                  {t.phases.length}단계 · {t.items.length}항목 · 게이트{" "}
+                  {t.items.filter((i) => i.gate?.length).length}
+                </span>
+              </button>
+            ))}
+            <button onClick={() => setTemplateId(BLANK)} style={card(templateId === BLANK)}>
+              <span style={{ fontWeight: 600, fontSize: 13 }}>빈 프로젝트</span>
+              <span style={{ color: T.ink2, fontSize: 12, marginTop: 4, minHeight: 46, display: "block" }}>
+                단계 하나만 두고 직접 채웁니다. 나중에 이 프로젝트를 템플릿으로 저장할 수 있습니다.
+              </span>
+              <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>1단계 · 0항목</span>
+            </button>
+          </div>
+
+          <div style={{ borderLeft: `1px solid ${T.rule}`, background: T.surface, padding: 16, display: "flex", flexDirection: "column", gap: 12, overflow: "auto" }}>
+            <label style={{ fontSize: 12.5 }}>
+              <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>프로젝트 이름</span>
+              <input
+                autoFocus
+                value={name}
+                placeholder="예: B라인 검사기 도입"
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") create();
+                }}
+                style={input}
+              />
+            </label>
+
+            <label style={{ fontSize: 12.5 }}>
+              <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>시작일</span>
+              <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={input} />
+            </label>
+
+            {selected && (
+              <div style={{ fontSize: 12, color: T.ink2, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 10 }}>
+                <div style={{ fontWeight: 600, color: T.ink, marginBottom: 4 }}>{selected.name}</div>
+                <ul style={{ margin: 0, paddingLeft: 16 }}>
+                  {[...selected.phases]
+                    .sort((a, b) => a.order - b.order)
+                    .map((p) => (
+                      <li key={p.id}>
+                        {p.name}{" "}
+                        <span style={{ color: T.ink3 }}>
+                          {selected.items.filter((i) => i.phaseId === p.id).length}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
+            <button onClick={onImportTemplate} style={{ ...ghost, marginTop: "auto" }}>
+              템플릿 파일 가져오기
+            </button>
+          </div>
+        </div>
+
+        <footer style={{ padding: "12px 20px", borderTop: `1px solid ${T.rule}`, background: T.surface, borderRadius: "0 0 10px 10px", display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button onClick={onCancel} style={ghost}>취소</button>
+          <button
+            onClick={create}
+            disabled={!trimmed}
+            style={{
+              ...ghost,
+              background: trimmed ? "#2B5FA8" : T.ruleSoft,
+              borderColor: trimmed ? "#2B5FA8" : T.rule,
+              color: trimmed ? "#fff" : T.ink3,
+              fontWeight: 600,
+              cursor: trimmed ? "pointer" : "not-allowed",
+            }}
+          >
+            만들기
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+const card = (active: boolean): React.CSSProperties => ({
+  textAlign: "left",
+  border: `1px solid ${active ? "#2B5FA8" : T.rule}`,
+  boxShadow: active ? "inset 0 0 0 1px #2B5FA8" : "none",
+  borderRadius: 7,
+  background: T.surface,
+  padding: "12px 14px",
+  font: "inherit",
+  color: T.ink,
+  cursor: "pointer",
+});
+
+const ghost: React.CSSProperties = {
+  border: `1px solid ${T.rule}`,
+  borderRadius: 5,
+  background: T.surface,
+  padding: "6px 14px",
+  font: "inherit",
+  fontSize: 12.5,
+  color: T.ink2,
+  cursor: "pointer",
+};

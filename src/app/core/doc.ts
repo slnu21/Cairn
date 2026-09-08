@@ -11,7 +11,7 @@
 import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export type ActivityKind = "task" | "milestone" | "gate";
 /** 템플릿 항목에 대한 결정. `undecided`가 남아 있으면 화면에서 계속 눈에 띈다. */
@@ -33,6 +33,23 @@ export interface Phase {
   /** 검증된 5색 중 하나. `docs/pitfalls.md` 참조. */
   color: string;
 }
+
+export type TemplateRequirement = "required" | "recommended" | "conditional";
+
+/**
+ * 템플릿 항목 — "이 종류의 프로젝트에서 챙겨야 할 것" 하나.
+ *
+ * **문서에 함께 저장한다(v2).** 별도 파일로 두면 파일 하나를 건네받은 사람이 점검을
+ * 할 수 없고, 앱이 아는 템플릿과 문서가 만들어진 템플릿이 어긋나도 알 길이 없다.
+ */
+export interface TemplateItem {
+  id: string;
+  phaseId: string;
+  name: string;
+  requirement: TemplateRequirement;
+}
+
+const REQUIREMENTS: readonly TemplateRequirement[] = ["required", "recommended", "conditional"];
 
 export interface Deliverable {
   name: string;
@@ -106,6 +123,8 @@ export interface ProjectHead {
 export interface CairnDoc {
   schemaVersion: number;
   project: ProjectHead;
+  /** 이 프로젝트가 챙겨야 할 항목 목록. 커버리지 판정의 기준이다. */
+  template: TemplateItem[];
   phases: Phase[];
   activities: Activity[];
   links: Link[];
@@ -117,9 +136,26 @@ export function calendarOf(doc: CairnDoc): WorkCalendar {
   return doc.calendars.find((c) => c.id === doc.project.calendarId) ?? KR_FIVE_DAY;
 }
 
+export interface MigrateOptions {
+  /**
+   * v1 문서에는 템플릿이 들어 있지 않다. `templateRef` 로 내장 템플릿을 찾아 주면 붙인다.
+   * 주지 않으면 빈 목록으로 연다 — 문서는 열리고 점검 화면만 비어 있다.
+   */
+  resolveTemplate?: (ref: ProjectHead["templateRef"]) => TemplateItem[] | undefined;
+}
+
 /** 스키마 v(n) 문서를 v(n+1)로 올리는 단계. 버전이 생길 때마다 여기에 추가한다. */
-type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
-const MIGRATIONS: Record<number, Migration> = {};
+type Migration = (doc: Record<string, unknown>, options: MigrateOptions) => Record<string, unknown>;
+
+const MIGRATIONS: Record<number, Migration> = {
+  // v1 → v2: 템플릿을 문서 안에 담는다.
+  // v1 은 templateRef(id·버전)만 갖고 있어서, 앱이 아는 템플릿이 바뀌면 점검 결과가
+  // 조용히 달라졌다. 이제 기준을 문서가 들고 다닌다.
+  1: (doc, options) => {
+    const ref = (doc.project as ProjectHead | undefined)?.templateRef;
+    return { ...doc, template: options.resolveTemplate?.(ref) ?? [] };
+  },
+};
 
 export class DocError extends Error {
   readonly problems: string[];
@@ -135,7 +171,7 @@ export class DocError extends Error {
  * 앱이 아는 것보다 새로운 버전이면 조용히 열지 않고 던진다 — 반쯤 읽어서
  * 덮어쓰는 것이 파일을 못 여는 것보다 나쁘다.
  */
-export function migrate(raw: unknown): CairnDoc {
+export function migrate(raw: unknown, options: MigrateOptions = {}): CairnDoc {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new DocError(["최상위가 객체가 아니다"]);
   }
@@ -153,7 +189,7 @@ export function migrate(raw: unknown): CairnDoc {
   for (let v = version; v < SCHEMA_VERSION; v++) {
     const step = MIGRATIONS[v];
     if (!step) throw new DocError([`스키마 v${v} → v${v + 1} 마이그레이션이 없다`]);
-    current = step(current);
+    current = step(current, options);
   }
   current.schemaVersion = SCHEMA_VERSION;
   return validate(current);
@@ -196,6 +232,18 @@ export function validate(raw: unknown): CairnDoc {
   for (const p of arr(doc?.phases, "phases") as Phase[]) {
     if (phaseIds.has(p.id)) problems.push(`단계 id가 중복이다: ${p.id}`);
     phaseIds.add(p.id);
+  }
+
+  const templateIds = new Set<string>();
+  for (const item of arr(doc?.template, "template") as TemplateItem[]) {
+    if (templateIds.has(item.id)) problems.push(`템플릿 항목 id가 중복이다: ${item.id}`);
+    templateIds.add(item.id);
+    if (!phaseIds.has(item.phaseId)) {
+      problems.push(`템플릿 항목 '${item.id}'의 phaseId '${item.phaseId}'가 없다`);
+    }
+    if (!REQUIREMENTS.includes(item.requirement)) {
+      problems.push(`템플릿 항목 '${item.id}'의 requirement가 잘못됐다: ${item.requirement}`);
+    }
   }
 
   const activityIds = new Set<string>();
