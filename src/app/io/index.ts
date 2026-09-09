@@ -19,7 +19,7 @@ export function fileAdapter(): FileAdapter {
 }
 
 export type { FileAdapter, FileKind, OpenedFile, SaveTarget } from "./FileAdapter";
-export { PROJECT_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export { IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
 export {
   CAIRN_EXTENSION,
   TEMPLATE_EXTENSION,
@@ -27,6 +27,7 @@ export {
   parseTemplate,
   serializeDoc,
   serializeTemplate,
+  toExportFileName,
   toFileName,
   toTemplateFileName,
 } from "./serialize";

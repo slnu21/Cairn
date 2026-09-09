@@ -71,6 +71,22 @@ fn write_text_file(path: String, contents: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 내보낸 파일(PNG)을 쓴다.
+///
+/// 텍스트 저장과 달리 **백업을 돌리지 않는다.** 내보낸 파일은 원본이 아니라 매번 새로 뽑는
+/// 산출물이고, 저장 대화상자가 이미 덮어쓰기를 묻는다. `.bak` 을 남기면 내보내기 한 번에
+/// 폴더가 지저분해질 뿐이다.
+#[tauri::command]
+fn write_binary_file(path: String, contents: Vec<u8>) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if let Some(dir) = target.parent() {
+        if !dir.as_os_str().is_empty() && !dir.exists() {
+            fs::create_dir_all(dir).map_err(|e| io_err("생성", dir, e))?;
+        }
+    }
+    fs::write(&target, contents).map_err(|e| io_err("쓰기", &target, e))
+}
+
 /// 활동에 걸린 파일을 OS 기본 프로그램으로 연다.
 ///
 /// 플러그인(`tauri-plugin-opener`)을 쓰지 않는다 — 이 한 줄 때문에 의존성을 늘릴 이유가 없다.
@@ -134,6 +150,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            write_binary_file,
             open_path,
             read_recent,
             write_recent

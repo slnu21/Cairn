@@ -23,12 +23,26 @@ export interface SaveTarget {
 export interface FileKind {
   name: string;
   extension: string;
+  /** 브라우저의 Blob·파일 선택기가 쓴다. 데스크톱은 확장자만 본다. */
+  mime: string;
 }
 
 /** 프로젝트 하나 = 파일 하나. */
-export const PROJECT_FILE: FileKind = { name: "Cairn 프로젝트", extension: "cairn" };
+export const PROJECT_FILE: FileKind = {
+  name: "Cairn 프로젝트",
+  extension: "cairn",
+  mime: "application/json",
+};
 /** 템플릿은 프로젝트가 아니라 뼈대라 확장자를 나눈다 — 실수로 열어 놓고 헤매지 않게. */
-export const TEMPLATE_FILE: FileKind = { name: "Cairn 템플릿", extension: "cairnt" };
+export const TEMPLATE_FILE: FileKind = {
+  name: "Cairn 템플릿",
+  extension: "cairnt",
+  mime: "application/json",
+};
+/** 내보내기 — 요약 한 장. 앱이 없어도 열리는 완결형 문서다. */
+export const SUMMARY_FILE: FileKind = { name: "요약 HTML", extension: "html", mime: "text/html" };
+/** 내보내기 — 흐름 지도 그림. */
+export const IMAGE_FILE: FileKind = { name: "PNG 이미지", extension: "png", mime: "image/png" };
 
 export interface FileAdapter {
   readonly kind: "tauri" | "browser";
@@ -42,6 +56,11 @@ export interface FileAdapter {
   openPath(path: string): Promise<OpenedFile>;
   /** 사용자가 취소하면 `null`, 저장했으면 확정된 경로. */
   save(target: SaveTarget, text: string, fileKind?: FileKind): Promise<string | null>;
+  /**
+   * 바이너리를 저장한다(내보낸 PNG). `save` 와 나눈 이유는 바이트를 문자열로 통과시키면
+   * 인코딩에서 조용히 망가지기 때문이다 — 깨진 PNG 는 열어 보기 전까지 티가 안 난다.
+   */
+  saveBinary(target: SaveTarget, bytes: Uint8Array, fileKind: FileKind): Promise<string | null>;
   /**
    * 활동에 걸 파일 하나를 고른다. 확장자를 가리지 않는다 — 도면·견적서·사진 무엇이든 건다.
    * 취소하면 `null`. 경로를 얻을 수 없는 환경에서는 던진다.

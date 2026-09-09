@@ -61,6 +61,20 @@ export function createTauriAdapter(): FileAdapter {
       return path;
     },
 
+    async saveBinary(target: SaveTarget, bytes: Uint8Array, fileKind: FileKind) {
+      let path = target.path;
+      if (!path) {
+        const picked = await saveDialog({
+          defaultPath: target.suggestedName,
+          filters: [{ name: fileKind.name, extensions: [fileKind.extension] }],
+        });
+        if (typeof picked !== "string") return null;
+        path = picked;
+      }
+      await invoke("write_binary_file", { path, contents: bytes });
+      return path;
+    },
+
     async readRecent() {
       try {
         return parseRecent(await invoke<string>("read_recent"));

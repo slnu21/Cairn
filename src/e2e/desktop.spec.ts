@@ -16,7 +16,8 @@
 
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -103,5 +104,39 @@ test.describe("데스크톱 (Tauri 경계)", () => {
     await page.getByRole("button", { name: "+ 활동" }).click();
     await expect(page.getByRole("button", { name: /파일 걸기/ })).toBeVisible();
     await page.keyboard.press("Control+z");
+  });
+
+  test("write_binary_file 은 바이트를 그대로 쓴다 — 내보낸 PNG 가 열려야 한다", async () => {
+    // 브라우저는 Blob 으로 내려받으므로 이 경로를 타지 않는다. 데스크톱에서 여기가 깨지면
+    // 파일은 만들어지는데 열리지 않는 PNG 가 나온다 — 열어 보기 전까지 티가 안 난다.
+    const dir = mkdtempSync(join(tmpdir(), "cairn-e2e-"));
+    const target = join(dir, "내보내기 확인.png");
+    try {
+      const error = await page.evaluate(async (path) => {
+        const invoke = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke;
+        const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 254, 255]);
+        try {
+          await invoke("write_binary_file", { path, contents: bytes });
+          return null;
+        } catch (e) {
+          return String(e);
+        }
+      }, target);
+
+      expect(error, "바이너리 저장이 던졌다").toBeNull();
+      expect(existsSync(target), "파일이 만들어지지 않았다").toBe(true);
+      // 문자열로 통과시키면 여기서 0x89·0xFE 가 U+FFFD 로 바뀌어 길이부터 어긋난다
+      expect([...readFileSync(target)]).toEqual([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 254, 255,
+      ]);
+      // 내보낸 파일은 원본이 아니라 산출물이다. `.bak` 을 남기지 않는다
+      expect(existsSync(`${target}.bak1`)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

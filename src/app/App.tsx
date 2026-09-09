@@ -12,6 +12,7 @@ import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
 import { addActivity } from "./core/edit";
+import { summaryHtml } from "./core/export";
 import {
   canRedo,
   canUndo,
@@ -24,20 +25,25 @@ import { schedule } from "./core/schedule";
 import { toProjectTemplate, type ProjectTemplate } from "./core/template";
 import {
   fileAdapter,
+  IMAGE_FILE,
   parseDoc,
   parseTemplate,
   pushRecent,
   removeRecent,
   serializeDoc,
   serializeTemplate,
+  SUMMARY_FILE,
   TEMPLATE_FILE,
+  toExportFileName,
   toFileName,
   toTemplateFileName,
   type RecentEntry,
 } from "./io";
 import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
-import { FlowMap } from "./view/flow/FlowMap";
+import { printHtml } from "./view/export/print";
+import { serializeSvg, svgToPng } from "./view/export/svgImage";
+import { FLOW_MAP_LABEL, FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
 import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
 import { TablePanel } from "./view/TablePanel";
@@ -46,6 +52,13 @@ import { Timeline } from "./view/timeline/Timeline";
 import { TodayPanel } from "./view/today/TodayPanel";
 
 const AUTOSAVE_DELAY_MS = 2000;
+
+/** 두 프레임 기다린다 — 화면을 바꾼 직후에는 아직 그려지지 않았다. */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+}
 
 type ViewId = "today" | "flow" | "timeline" | "coverage" | "table";
 
@@ -91,6 +104,8 @@ export function App() {
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [importedTemplates, setImportedTemplates] = useState<ProjectTemplate[]>([]);
+  const [showExport, setShowExport] = useState(false);
+  const exportRef = useRef<HTMLSpanElement>(null);
   const busy = useRef(false);
   const today = useMemo(() => todayLocal(), []);
 
@@ -285,6 +300,84 @@ export function App() {
     }
   };
 
+  /**
+   * 흐름 지도 SVG 를 잠깐 빌린다. 다른 화면에 있으면 흐름으로 갔다가 돌아온다 —
+   * **그리지 않은 것은 담을 수 없다.** 담지 못하면 요약에서 지도만 빠지고 나머지는 나온다.
+   */
+  const borrowFlowSvg = async (): Promise<{ svg: SVGSVGElement | null; restore: () => void }> => {
+    const previous = view;
+    if (previous !== "flow") {
+      setView("flow");
+      await nextPaint();
+    }
+    return {
+      svg: document.querySelector<SVGSVGElement>(`svg[aria-label="${FLOW_MAP_LABEL}"]`),
+      restore: () => {
+        if (previous !== "flow") setView(previous);
+      },
+    };
+  };
+
+  const exportSummary = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setShowExport(false);
+    try {
+      const { svg, restore } = await borrowFlowSvg();
+      const map = svg ? serializeSvg(svg) : undefined;
+      restore();
+      const saved = await adapter.save(
+        { path: null, suggestedName: toExportFileName(doc.project.name, "요약", "html", today) },
+        summaryHtml({ doc, result, coverage: cov, today, svg: map, sourceName: name }),
+        SUMMARY_FILE,
+      );
+      if (saved) {
+        setNote({ kind: "ok", text: "요약을 HTML 한 장으로 내보냈습니다 — 파일 하나만 열면 됩니다" });
+      }
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const exportFlowImage = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setShowExport(false);
+    try {
+      const { svg, restore } = await borrowFlowSvg();
+      if (!svg) {
+        restore();
+        throw new Error("흐름 지도를 찾지 못했습니다");
+      }
+      const bytes = await svgToPng(svg);
+      restore();
+      const saved = await adapter.saveBinary(
+        { path: null, suggestedName: toExportFileName(doc.project.name, "흐름지도", "png", today) },
+        bytes,
+        IMAGE_FILE,
+      );
+      if (saved) setNote({ kind: "ok", text: "흐름 지도를 PNG 로 내보냈습니다" });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const printSummary = async () => {
+    setShowExport(false);
+    try {
+      const { svg, restore } = await borrowFlowSvg();
+      const map = svg ? serializeSvg(svg) : undefined;
+      restore();
+      printHtml(summaryHtml({ doc, result, coverage: cov, today, svg: map, sourceName: name }));
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
   const importTemplate = async () => {
     try {
       const opened = await adapter.open(TEMPLATE_FILE);
@@ -299,7 +392,10 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedId(null);
+      if (e.key === "Escape") {
+        setSelectedId(null);
+        setShowExport(false);
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       // 입력칸 안에서도 문서 되돌리기로 잡는다. 값이 문서에서 오는 제어 컴포넌트라
@@ -315,6 +411,15 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
+
+  useEffect(() => {
+    if (!showExport) return;
+    const onDown = (e: MouseEvent) => {
+      if (!exportRef.current?.contains(e.target as Node)) setShowExport(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showExport]);
 
   const lateCount = result.alerts.filter((a) => a.kind === "late").length;
 
@@ -361,6 +466,53 @@ export function App() {
             <button style={button} onClick={() => void saveAsTemplate()} title="지금 프로젝트를 템플릿 파일로 저장합니다">
               템플릿으로 저장
             </button>
+            <span ref={exportRef} style={{ position: "relative", display: "inline-flex" }}>
+              <button
+                style={button}
+                onClick={() => setShowExport((v) => !v)}
+                aria-expanded={showExport}
+                title="요약 한 장·흐름 지도 그림으로 내보냅니다"
+              >
+                내보내기
+              </button>
+              {showExport && (
+                <div
+                  role="menu"
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 5px)",
+                    right: 0,
+                    zIndex: 50,
+                    width: 244,
+                    padding: 5,
+                    background: T.surface,
+                    border: `1px solid ${T.rule}`,
+                    borderRadius: 7,
+                    boxShadow: "0 10px 30px rgba(17,26,35,.2)",
+                    textAlign: "left",
+                  }}
+                >
+                  {(
+                    [
+                      ["요약 HTML 저장", "흐름 지도까지 담은 완결형 한 장", exportSummary],
+                      ["흐름 지도 PNG 저장", "보고서에 붙일 그림", exportFlowImage],
+                      ["요약 인쇄 (PDF)", "인쇄 대화상자에서 PDF 로 저장", printSummary],
+                    ] as const
+                  ).map(([label, hint, run]) => (
+                    <button
+                      key={label}
+                      style={menuItem}
+                      onClick={() => void run()}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    >
+                      {label}
+                      <span style={menuHint}>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </span>
             <button style={button} onClick={reset} title="내장 예시 프로젝트를 엽니다">예시</button>
           </span>
         </div>
@@ -577,6 +729,27 @@ export function App() {
     </main>
   );
 }
+
+const menuItem: React.CSSProperties = {
+  display: "block",
+  width: "100%",
+  border: "1px solid transparent",
+  borderRadius: 5,
+  background: "transparent",
+  padding: "7px 9px",
+  font: "inherit",
+  fontSize: 12.5,
+  color: T.ink,
+  textAlign: "left",
+  cursor: "pointer",
+};
+
+const menuHint: React.CSSProperties = {
+  display: "block",
+  color: T.ink3,
+  fontSize: 11,
+  marginTop: 1,
+};
 
 const legendLine = (color: string, style: "solid" | "dashed" = "solid"): React.CSSProperties => ({
   display: "inline-block",
