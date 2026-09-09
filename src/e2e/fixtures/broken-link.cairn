@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 3,
+  "project": {
+    "name": "링크 확인용",
+    "anchor": { "start": "2026-07-06" },
+    "calendarId": "kr-5day"
+  },
+  "template": [],
+  "phases": [{ "id": "P1", "name": "단계 1", "order": 1, "color": "#2B5FA8" }],
+  "activities": [
+    {
+      "id": "A1",
+      "phaseId": "P1",
+      "name": "도면 검토",
+      "kind": "task",
+      "adoption": "adopted",
+      "status": "todo",
+      "duration": 5,
+      "basis": "workdays",
+      "files": [{ "path": "C:\\없는폴더\\없는파일.pdf", "label": "옮겨진 도면" }]
+    },
+    {
+      "id": "A2",
+      "phaseId": "P1",
+      "name": "발주",
+      "kind": "task",
+      "adoption": "adopted",
+      "status": "todo",
+      "duration": 3,
+      "basis": "workdays"
+    }
+  ],
+  "links": [{ "id": "L01", "from": "A1", "to": "A2", "type": "FS", "lag": 0 }],
+  "gates": [],
+  "calendars": [{ "id": "kr-5day", "weekMask": "1111100", "holidays": [] }]
+}
