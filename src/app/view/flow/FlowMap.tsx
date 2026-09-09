@@ -9,10 +9,10 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, formatShort, type PlainDate } from "../../core/date";
+import { formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
-import { describeMove, previewMove, type MovePreview } from "../../core/preview";
+import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
 import { ARROW_LENGTH, edgeRoute } from "./edgePath";
@@ -39,11 +39,17 @@ const DRAG_THRESHOLD_PX = 3;
 interface DragState {
   id: string;
   pointerId: number;
+  /** `move` 는 노드 몸통, `resize` 는 오른쪽 끝 손잡이. */
+  mode: "move" | "resize";
   originClientX: number;
-  originStart: PlainDate;
+  /** `move` 면 원래 착수일, `resize` 면 원래 종료일. */
+  anchor: PlainDate;
   dayDelta: number;
   moved: boolean;
 }
+
+/** 기간 손잡이 폭. */
+const RESIZE_HANDLE = 8;
 
 const NAME_SIZE = 12.2;
 const META_SIZE = 10.6;
@@ -84,10 +90,15 @@ export function FlowMap(props: FlowMapProps) {
   const { scale, layout, edges, critical, gates } = view;
 
   // 후보 문서에 일정을 다시 돌린 결과. 끌린 날이 바뀔 때만 계산한다.
-  const preview: MovePreview | null = useMemo(() => {
+  const preview: DragPreview | null = useMemo(() => {
     if (!drag || !drag.moved) return null;
     try {
-      return previewMove(doc, result, drag.id, addDays(drag.originStart, drag.dayDelta), { today });
+      return previewDrag(
+        doc,
+        result,
+        { activityId: drag.id, mode: drag.mode, anchor: drag.anchor, dayDelta: drag.dayDelta },
+        { today },
+      );
     } catch {
       return null;
     }
@@ -129,7 +140,7 @@ export function FlowMap(props: FlowMapProps) {
     setDrag(null);
   };
 
-  const dragHandlers = (id: string, from: PlainDate) => ({
+  const dragHandlers = (id: string, mode: "move" | "resize", anchor: PlainDate) => ({
     onPointerDown: (e: React.PointerEvent) => {
       if (!onChange || e.button !== 0) return;
       e.preventDefault();
@@ -139,10 +150,10 @@ export function FlowMap(props: FlowMapProps) {
       } catch {
         /* 캡처는 편의지 필수가 아니다 — 던지면 화면이 백지가 된다 */
       }
-      setDrag({ id, pointerId: e.pointerId, originClientX: e.clientX, originStart: from, dayDelta: 0, moved: false });
+      setDrag({ id, pointerId: e.pointerId, mode, originClientX: e.clientX, anchor, dayDelta: 0, moved: false });
     },
     onPointerMove: (e: React.PointerEvent) => {
-      if (!drag || drag.id !== id || drag.pointerId !== e.pointerId) return;
+      if (!drag || drag.id !== id || drag.mode !== mode || drag.pointerId !== e.pointerId) return;
       const dx = e.clientX - drag.originClientX;
       if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
       const dayDelta = Math.round(dx / pxPerDay);
@@ -212,7 +223,13 @@ export function FlowMap(props: FlowMapProps) {
             whiteSpace: "nowrap",
           }}
         >
-          <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeMove(preview)}
+          {preview.mode === "move" ? (
+            <>
+              <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeDrag(preview)}
+            </>
+          ) : (
+            <>{describeDrag(preview)}</>
+          )}
           <span style={{ color: T.ink3 }}> · 놓으면 확정, Esc 취소</span>
         </div>
       )}
@@ -450,7 +467,9 @@ export function FlowMap(props: FlowMapProps) {
                 movedDays={moved?.days}
                 overdue={preview?.newlyOverdue.includes(node.id) ?? false}
                 draggable={Boolean(onChange)}
-                handlers={dragHandlers(node.id, result.byId[node.id].es)}
+                handlers={dragHandlers(node.id, "move", result.byId[node.id].es)}
+                resizeHandlers={dragHandlers(node.id, "resize", (after ?? result.byId[node.id]).ef)}
+                resizing={drag?.moved === true && drag.id === node.id && drag.mode === "resize"}
                 onSelect={(id) => { if (!drag?.moved) onSelect(id); }}
                 name={activityById.get(node.id)?.name ?? node.id}
               />
@@ -493,13 +512,17 @@ interface NodeProps {
   movedDays?: number;
   overdue: boolean;
   draggable: boolean;
-  handlers: {
-    onPointerDown: (e: React.PointerEvent) => void;
-    onPointerMove: (e: React.PointerEvent) => void;
-    onPointerUp: (e: React.PointerEvent) => void;
-    onPointerCancel: () => void;
-  };
+  handlers: PointerHandlers;
+  resizeHandlers: PointerHandlers;
+  resizing: boolean;
   onSelect: (id: string) => void;
+}
+
+interface PointerHandlers {
+  onPointerDown: (e: React.PointerEvent) => void;
+  onPointerMove: (e: React.PointerEvent) => void;
+  onPointerUp: (e: React.PointerEvent) => void;
+  onPointerCancel: () => void;
 }
 
 function ActivityNode({
@@ -517,6 +540,8 @@ function ActivityNode({
   overdue,
   draggable,
   handlers,
+  resizeHandlers,
+  resizing,
   onSelect,
 }: NodeProps) {
   const activity = doc.activities.find((a) => a.id === node.id)!;
@@ -644,6 +669,23 @@ function ActivityNode({
           fill="none"
           strokeLinecap="round"
         />
+      )}
+
+      {/* 기간 손잡이 — 노드 오른쪽 끝. 마일스톤은 폭이 없어 붙이지 않는다. */}
+      {draggable && activity.kind !== "milestone" && (
+        <rect
+          {...resizeHandlers}
+          x={node.x + node.w - RESIZE_HANDLE}
+          y={node.y}
+          width={RESIZE_HANDLE}
+          height={node.h}
+          rx={3}
+          fill={resizing ? T.ink : "transparent"}
+          opacity={resizing ? 0.25 : 1}
+          style={{ cursor: "ew-resize", touchAction: "none" }}
+        >
+          <title>끌어서 기간 바꾸기 (Esc 취소)</title>
+        </rect>
       )}
     </g>
   );

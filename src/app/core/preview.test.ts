@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { startOf } from "./calendar";
+import { durationBetween, startOf } from "./calendar";
 import { addDays } from "./date";
 import { DecisionError } from "./decisions";
+import { setActivityKind } from "./edit";
 import { calendarOf, validate } from "./doc";
 import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
-import { describeMove, previewMove } from "./preview";
+import { describeDrag, describeMove, describeResize, previewDrag, previewMove, previewResize } from "./preview";
 import { schedule } from "./schedule";
 
 const doc = EQUIPMENT_INTRO_DOC;
@@ -168,5 +169,114 @@ describe("previewMove — 주말과 선행을 구분한다", () => {
     const p = previewMove(doc, result, CHAIN, "2026-10-01");
     expect(p.snapped).toBe(false);
     expect(p.blocked).toBe(false);
+  });
+});
+
+
+describe("previewResize", () => {
+  it("기간을 늘리면 후행이 따라 밀린다", () => {
+    const p = previewResize(doc, result, CHAIN, 25);
+    expect(p.from).toBe(doc.activities.find((a) => a.id === CHAIN)!.duration);
+    expect(p.to).toBe(25);
+    expect(p.changed).toBe(true);
+    expect(p.shifted.length).toBeGreaterThan(0);
+    expect(p.finishDelta).toBeGreaterThan(0);
+    expect(() => validate(p.next)).not.toThrow();
+  });
+
+  it("기간을 줄이면 후행이 당겨진다", () => {
+    const p = previewResize(doc, result, CHAIN, 5);
+    expect(p.finishDelta).toBeLessThan(0);
+    expect(p.shifted.every((m) => m.days < 0)).toBe(true);
+  });
+
+  it("같은 기간이면 변화 없음이고 원본을 그대로 돌려준다", () => {
+    const current = doc.activities.find((a) => a.id === CHAIN)!.duration;
+    const p = previewResize(doc, result, CHAIN, current);
+    expect(p.changed).toBe(false);
+    expect(p.next).toBe(doc);
+    expect(p.shifted).toHaveLength(0);
+  });
+
+  it("기준(근무일/달력일)은 건드리지 않는다 — 외부 리드타임이 사내 근무일이 되면 안 된다", () => {
+    const lead = doc.activities.find((a) => a.basis === "calendardays")!;
+    const p = previewResize(doc, result, lead.id, 60);
+    expect(p.next.activities.find((a) => a.id === lead.id)!.basis).toBe("calendardays");
+  });
+
+  it("음수·소수 기간을 거절한다", () => {
+    expect(() => previewResize(doc, result, CHAIN, -1)).toThrow(/0 이상 정수/);
+    expect(() => previewResize(doc, result, CHAIN, 1.5)).toThrow(/0 이상 정수/);
+  });
+
+  it("마일스톤은 기간을 조절할 수 없다", () => {
+    const withMilestone = setActivityKind(doc, "A1", "milestone");
+    const base = schedule(withMilestone);
+    expect(() => previewResize(withMilestone, base, "A1", 3)).toThrow(/마일스톤/);
+  });
+
+  it("원본 문서를 건드리지 않는다", () => {
+    const before = JSON.stringify(doc);
+    previewResize(doc, result, CHAIN, 30);
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it("끈 자리의 날짜를 durationBetween 으로 옮기면 그 날에 끝난다", () => {
+    const cal = calendarOf(doc);
+    const a = doc.activities.find((x) => x.id === CHAIN)!;
+    const es = result.byId[CHAIN].es;
+    const target = "2026-10-30";
+    const p = previewResize(doc, result, CHAIN, durationBetween(cal, es, target, a.basis));
+    expect(p.nextResult.byId[CHAIN].ef).toBe(target);
+  });
+});
+
+describe("describeResize", () => {
+  it("기간 변화와 파급을 한 줄로 말한다", () => {
+    const text = describeResize(previewResize(doc, result, CHAIN, 25));
+    expect(text).toMatch(/^기간 \d+ → 25일/);
+    expect(text).toMatch(/따라 움직인다/);
+  });
+
+  it("0으로 줄이면 그 뜻을 말해 준다", () => {
+    expect(describeResize(previewResize(doc, result, CHAIN, 0))).toMatch(/^기간 0 — 하루에 끝난다/);
+  });
+
+  it("변화가 없으면 없다고 말한다", () => {
+    const current = doc.activities.find((a) => a.id === CHAIN)!.duration;
+    expect(describeResize(previewResize(doc, result, CHAIN, current))).toBe("변화 없음");
+  });
+});
+
+describe("previewDrag — 화면 둘이 같이 쓰는 입구", () => {
+  it("move 는 착수일을 옮긴다", () => {
+    const p = previewDrag(doc, result, { activityId: CHAIN, mode: "move", anchor: result.byId[CHAIN].es, dayDelta: 14 });
+    expect(p.mode).toBe("move");
+    if (p.mode === "move") expect(p.requested).toBe(addDays(result.byId[CHAIN].es, 14));
+  });
+
+  it("resize 는 끈 자리의 날짜를 기간으로 바꾼다", () => {
+    const a = doc.activities.find((x) => x.id === CHAIN)!;
+    const ef = result.byId[CHAIN].ef;
+    const p = previewDrag(doc, result, { activityId: CHAIN, mode: "resize", anchor: ef, dayDelta: 7 });
+    expect(p.mode).toBe("resize");
+    if (p.mode === "resize") {
+      expect(p.from).toBe(a.duration);
+      // 달력 7일을 늘렸으니 근무일 기준이면 7일보다 적게 는다
+      expect(p.to).toBeGreaterThan(a.duration);
+      expect(p.to - a.duration).toBeLessThanOrEqual(7);
+    }
+  });
+
+  it("resize 를 왼쪽 끝까지 끌면 기간이 0이 된다", () => {
+    const p = previewDrag(doc, result, { activityId: CHAIN, mode: "resize", anchor: result.byId[CHAIN].ef, dayDelta: -365 });
+    if (p.mode === "resize") expect(p.to).toBe(0);
+  });
+
+  it("describeDrag 가 종류를 가려서 말한다", () => {
+    const move = previewDrag(doc, result, { activityId: CHAIN, mode: "move", anchor: result.byId[CHAIN].es, dayDelta: 20 });
+    const resize = previewDrag(doc, result, { activityId: CHAIN, mode: "resize", anchor: result.byId[CHAIN].ef, dayDelta: 20 });
+    expect(describeDrag(move)).toMatch(/따라 움직인다/);
+    expect(describeDrag(resize)).toMatch(/^기간 \d+ → \d+일/);
   });
 });
