@@ -4,14 +4,27 @@
  * 템플릿 항목은 **채택**하거나 **해당없음(사유 필수)**으로 명시해야 하고, 둘 중 아무것도
  * 아니면 `미결정`으로 남는다. 여기서 처음으로 그 결정을 바꿀 수 있다.
  *
- * 문서를 바꾸는 규칙은 전부 `core/decisions` 에 있다. 여기서는 부르기만 한다.
+ * 문서를 바꾸는 규칙은 전부 `core/decisions` 와 `core/edit` 에 있다. 여기서는 부르기만 한다.
+ *
+ * **기준을 고치는 일은 결정하는 일과 다르다.** 템플릿 항목 자체를 더하고 지우는 손잡이는
+ * `항목 편집` 을 눌러야 나온다 — 늘 열려 있으면 걸리는 항목을 해당없음으로 접는 대신
+ * 지워 버리는 길이 더 쉬워지고, 그건 이 앱이 막으려던 바로 그 묵시적 누락이다.
  */
 
 import { Fragment, useState } from "react";
 import type { CoverageResult, TemplateItem } from "../../core/coverage";
 import { allGateStatuses, instantiateTemplateItem, setAdoption, setGateCriterion } from "../../core/decisions";
-import type { Adoption, CairnDoc } from "../../core/doc";
-import { addPhase, movePhase, removePhase, updatePhase } from "../../core/edit";
+import type { Adoption, CairnDoc, TemplateRequirement } from "../../core/doc";
+import {
+  addPhase,
+  addTemplateItem,
+  movePhase,
+  removePhase,
+  removeTemplateItem,
+  templateItemRemoval,
+  updatePhase,
+  updateTemplateItem,
+} from "../../core/edit";
 import { T } from "../theme";
 
 export interface CoveragePanelProps {
@@ -54,6 +67,35 @@ const pill = (state: Adoption): React.CSSProperties => ({
       : { color: T.critical, borderColor: "#E8C9C4", background: "#FCF3F1", fontWeight: 600 }),
 });
 
+const REQUIREMENT_LABEL: Record<TemplateRequirement, string> = {
+  required: "필수",
+  recommended: "권장",
+  conditional: "조건부",
+};
+const REQUIREMENTS = Object.entries(REQUIREMENT_LABEL) as [TemplateRequirement, string][];
+
+const itemName: React.CSSProperties = {
+  border: "1px solid transparent",
+  borderRadius: 5,
+  padding: "2px 6px",
+  font: "inherit",
+  fontSize: 12.5,
+  background: T.surfaceAlt,
+  color: T.ink,
+  width: "100%",
+};
+
+const phasePick: React.CSSProperties = {
+  border: `1px solid ${T.rule}`,
+  borderRadius: 5,
+  padding: "2px 4px",
+  font: "inherit",
+  fontSize: 11.5,
+  background: T.surface,
+  color: T.ink2,
+  maxWidth: 112,
+};
+
 const choice = (active: boolean): React.CSSProperties => ({
   border: `1px solid ${active ? "#2B5FA8" : T.rule}`,
   background: active ? "#2B5FA8" : T.surface,
@@ -68,18 +110,28 @@ const choice = (active: boolean): React.CSSProperties => ({
 export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: CoveragePanelProps) {
   const [asking, setAsking] = useState<{ templateItemId: string; reason: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState<{ phaseId: string; name: string } | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   const templateById = new Map(template.map((t) => [t.id, t]));
   const gates = allGateStatuses(doc);
 
-  const apply = (fn: () => CairnDoc, mergeKey?: string) => {
+  const apply = (fn: () => CairnDoc, mergeKey?: string): boolean => {
     try {
       onChange(fn(), mergeKey);
       setError(null);
       setAsking(null);
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
+  };
+
+  const addItem = (phaseId: string, name: string) => {
+    if (!name.trim()) return;
+    if (apply(() => addTemplateItem(doc, { phaseId, name }).doc)) setAdding(null);
   };
 
   const decide = (row: CoverageResult["rows"][number], adoption: Adoption, reason?: string) => {
@@ -92,9 +144,13 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
     );
   };
 
-  const byPhase = doc.phases
+  // 단계 순서는 `order` 다. `movePhase` 가 배열이 아니라 `order` 를 맞바꾸므로
+  // 배열 순서대로 그리면 흐름 지도·타임라인과 띠 순서가 어긋난다.
+  const byPhase = [...doc.phases]
+    .sort((a, b) => a.order - b.order)
     .map((phase) => ({ phase, rows: coverage.rows.filter((r) => r.phaseId === phase.id) }))
-    .filter((g) => g.rows.length > 0);
+    // 편집 중에는 빈 단계도 보여야 한다 — 첫 항목을 놓을 자리가 없으면 넣을 수 없다
+    .filter((g) => editing || g.rows.length > 0);
 
   return (
     <div style={{ overflow: "auto", height: "100%", padding: 20, background: T.paper }}>
@@ -141,7 +197,28 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
             {doc.project.templateRef ? `템플릿 ${doc.project.templateRef.id} v${doc.project.templateRef.version} · ` : ""}
             {coverage.total}개 항목
           </span>
+          <button
+            onClick={() => {
+              setEditing((v) => !v);
+              setAdding(null);
+              setConfirming(null);
+            }}
+            aria-pressed={editing}
+            style={{ ...choice(editing), borderRadius: 5 }}
+            title="템플릿 항목 자체를 더하거나 지웁니다"
+          >
+            항목 편집
+          </button>
         </div>
+
+        {editing && (
+          <p style={{ margin: 0, padding: "9px 16px", borderBottom: `1px solid ${T.ruleSoft}`, background: T.surfaceAlt, fontSize: 12, color: T.ink2, lineHeight: 1.55 }}>
+            지금 고치는 것은 <b style={{ color: T.ink }}>기준</b>입니다. 이번 프로젝트에서 하지 않기로 한
+            일은 지우지 말고 <b style={{ color: T.ink }}>해당없음</b>으로 두세요 — 지우면 왜 하지 않았는지가
+            남지 않습니다. 항목을 지운다는 것은 <b style={{ color: T.ink }}>이런 종류의 프로젝트에서 챙길
+            것이 아니었다</b>는 뜻입니다.
+          </p>
+        )}
 
         <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
           <thead>
@@ -150,23 +227,42 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
               <th style={{ ...headCell, width: "20%" }}>결정</th>
               <th style={{ ...headCell, width: "12%" }}>구분</th>
               <th style={headCell}>사유 · 비고</th>
+              {editing && <th style={{ ...headCell, width: "1%" }} />}
             </tr>
           </thead>
           <tbody>
             {byPhase.map(({ phase, rows }) => (
               <Fragment key={phase.id}>
                 <tr>
-                  <td colSpan={4} style={{ ...cell, background: T.surfaceAlt, fontWeight: 600, fontSize: 12, padding: "6px 12px" }}>
+                  <td colSpan={editing ? 5 : 4} style={{ ...cell, background: T.surfaceAlt, fontWeight: 600, fontSize: 12, padding: "6px 12px" }}>
                     <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: phase.color, marginRight: 7 }} />
                     {phase.name}
                   </td>
                 </tr>
                 {rows.map((row) => {
                   const isAsking = asking?.templateItemId === row.templateItemId;
+                  // 지우기 전에 무엇이 사라지는지 core 에게 묻는다 — 규칙을 여기 옮겨 적지 않는다
+                  const removal =
+                    editing && confirming === row.templateItemId
+                      ? templateItemRemoval(doc, row.templateItemId)
+                      : null;
                   return (
-                    <tr key={row.templateItemId}>
+                    <Fragment key={row.templateItemId}>
+                    <tr>
                       <td style={cell}>
-                        {row.activityId ? (
+                        {editing ? (
+                          <input
+                            value={row.name}
+                            aria-label="템플릿 항목 이름"
+                            onChange={(e) =>
+                              apply(
+                                () => updateTemplateItem(doc, row.templateItemId, { name: e.target.value }),
+                                `titem:${row.templateItemId}`,
+                              )
+                            }
+                            style={itemName}
+                          />
+                        ) : row.activityId ? (
                           <button
                             onClick={() => onSelect(row.activityId!)}
                             style={{ border: "none", background: "none", font: "inherit", padding: 0, cursor: "pointer", textAlign: "left" }}
@@ -230,7 +326,29 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                       </td>
 
                       <td style={{ ...cell, color: T.ink3, fontSize: 11.5 }}>
-                        {{ required: "필수", recommended: "권장", conditional: "조건부" }[row.requirement]}
+                        {editing ? (
+                          <span style={{ display: "flex" }}>
+                            {REQUIREMENTS.map(([value, label], i) => (
+                              <button
+                                key={value}
+                                onClick={() =>
+                                  apply(() => updateTemplateItem(doc, row.templateItemId, { requirement: value }))
+                                }
+                                style={{
+                                  ...choice(row.requirement === value),
+                                  padding: "2px 6px",
+                                  borderLeft: i === 0 ? undefined : "none",
+                                  borderRadius:
+                                    i === 0 ? "5px 0 0 5px" : i === REQUIREMENTS.length - 1 ? "0 5px 5px 0" : 0,
+                                }}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </span>
+                        ) : (
+                          REQUIREMENT_LABEL[row.requirement]
+                        )}
                       </td>
 
                       <td style={{ ...cell, color: T.ink2 }}>
@@ -239,9 +357,103 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                           <span style={pill("undecided")}>결정 필요</span>
                         )}
                       </td>
+
+                      {editing && (
+                        <td style={{ ...cell, whiteSpace: "nowrap", textAlign: "right" }}>
+                          {doc.phases.length > 1 && (
+                            <select
+                              value={row.phaseId}
+                              aria-label="단계 옮기기"
+                              onChange={(e) =>
+                                apply(() => updateTemplateItem(doc, row.templateItemId, { phaseId: e.target.value }))
+                              }
+                              style={phasePick}
+                            >
+                              {[...doc.phases]
+                                .sort((a, b) => a.order - b.order)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                            </select>
+                          )}
+                          <button
+                            onClick={() =>
+                              setConfirming(confirming === row.templateItemId ? null : row.templateItemId)
+                            }
+                            style={{ ...choice(false), borderRadius: 5, color: T.critical, marginLeft: 5 }}
+                            aria-label={`'${row.name}' 템플릿 항목 삭제`}
+                          >
+                            삭제
+                          </button>
+                        </td>
+                      )}
                     </tr>
+
+                    {removal && (
+                      <tr>
+                        <td colSpan={5} style={{ ...cell, background: "#FCF3F1", fontSize: 12, color: T.ink2 }}>
+                          <span style={{ marginRight: 10 }}>
+                            <b style={{ color: T.ink }}>‘{row.name}’</b>{" — "}
+                            {removal.removesActivity
+                              ? "해당없음으로 접어 둔 활동이라 항목과 함께 사라집니다."
+                              : removal.activityId
+                                ? "활동은 프로젝트에 그대로 남고 템플릿 항목만 빠집니다."
+                                : "이 항목을 점검 기준에서 뺍니다."}
+                          </span>
+                          <button
+                            onClick={() => {
+                              if (apply(() => removeTemplateItem(doc, row.templateItemId))) setConfirming(null);
+                            }}
+                            style={{ ...choice(false), borderRadius: 5, color: T.critical }}
+                          >
+                            지웁니다
+                          </button>
+                          <button
+                            onClick={() => setConfirming(null)}
+                            style={{ ...choice(false), borderRadius: 5, marginLeft: 5 }}
+                          >
+                            그만둡니다
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
+
+                {editing && (
+                  <tr>
+                    <td colSpan={5} style={{ ...cell, padding: "6px 12px" }}>
+                      {adding?.phaseId === phase.id ? (
+                        <span style={{ display: "flex", gap: 6, maxWidth: 440 }}>
+                          <input
+                            autoFocus
+                            value={adding.name}
+                            placeholder="이 종류의 프로젝트에서 챙겨야 할 것"
+                            onChange={(e) => setAdding({ ...adding, name: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") addItem(phase.id, adding.name);
+                              if (e.key === "Escape") setAdding(null);
+                            }}
+                            style={{ flex: 1, minWidth: 0, border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit", fontSize: 12 }}
+                          />
+                          <button onClick={() => addItem(phase.id, adding.name)} style={{ ...choice(false), borderRadius: 5 }}>
+                            추가
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => setAdding({ phaseId: phase.id, name: "" })}
+                          style={{ ...choice(false), borderRadius: 5 }}
+                        >
+                          + 항목 추가
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )}
               </Fragment>
             ))}
           </tbody>
