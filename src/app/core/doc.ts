@@ -11,7 +11,7 @@
 import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /**
  * 활동의 종류.
@@ -144,6 +144,44 @@ export interface ProjectHead {
   templateRef?: { id: string; version: number };
 }
 
+/**
+ * 기준선에 얼려 두는 활동. **일정 계산에 들어가는 것만** 담는다 — 산출물·파일·게이트
+ * 조건은 일정과 무관하고, 담으면 파일만 두 배가 된다.
+ */
+export interface BaselineActivity {
+  id: string;
+  /** 그때 부르던 이름. 지금 이름을 바꿔도 기준선은 그때 이름으로 말한다. */
+  name: string;
+  phaseId: string;
+  kind: ActivityKind;
+  duration: number;
+  basis: DurationBasis;
+  constraint?: StartConstraint;
+  deadline?: PlainDate;
+}
+
+/**
+ * 계획 기준선(v4) — "그때 이렇게 하기로 했다".
+ *
+ * **파생값이 아니라 입력을 얼린다.** ES/EF 를 박제하면 파일 안에 아무도 검증할 수 없는
+ * 숫자가 생기고, 캘린더를 고치는 순간 조용히 거짓이 된다. 대신 그때의 입력을 두고 볼 때마다
+ * 같은 계산기로 다시 돌린다 — 기준선과 지금이 같은 규칙으로 계산되므로, 델타는 언제나
+ * "입력이 달라진 만큼"이다.
+ *
+ * 담는 것은 `해당없음이 아닌` 활동뿐이다. 그래야 기준선 뒤에 채택된 일이 `추가`로,
+ * 접힌 일이 `빠짐`으로 정직하게 잡힌다.
+ */
+export interface Baseline {
+  savedAt: PlainDate;
+  /** "계약 시점" 같은 이름. 비우면 날짜로 부른다. */
+  label?: string;
+  anchor: Anchor;
+  calendarId: string;
+  calendars: WorkCalendar[];
+  activities: BaselineActivity[];
+  links: Link[];
+}
+
 export interface CairnDoc {
   schemaVersion: number;
   project: ProjectHead;
@@ -154,6 +192,8 @@ export interface CairnDoc {
   links: Link[];
   gates: Gate[];
   calendars: WorkCalendar[];
+  /** 계획 기준선. 잡지 않았으면 없다(v4). */
+  baseline?: Baseline;
 }
 
 export function calendarOf(doc: CairnDoc): WorkCalendar {
@@ -184,6 +224,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // `kind: "task"` 였다. 이제 게이트를 화면에서 만들고 지울 수 있게 되면서 둘이
   // 어긋나면 조건 없는 게이트나 조건만 남은 활동이 생기므로, 여기서 한 번 맞춰 둔다.
   // `files` 는 선택 필드라 붙일 것이 없다.
+  // v3 → v4: 기준선(`baseline`)이 생겼다. 선택 필드라 옛 문서에 붙일 것이 없다.
+  //
+  // 그런데도 버전을 올리는 이유: 올리지 않으면 v0.10 앱이 v4 문서를 열어 **기준선을 모른 채
+  // 저장해 조용히 지운다.** 버전을 올려 두면 옛 앱이 "앱을 업데이트할 것"이라며 거절한다 —
+  // 못 여는 것이 모르고 지우는 것보다 낫다.
+  3: (doc) => doc,
   2: (doc) => {
     const gated = new Set(
       ((doc.gates as Gate[] | undefined) ?? []).map((g) => g.activityId),
@@ -383,6 +429,37 @@ export function validate(raw: unknown): CairnDoc {
   for (const [id, kind] of kindById) {
     if (kind === "gate" && !gatedIds.has(id)) {
       problems.push(`활동 '${id}'는 게이트인데 통과 조건 레코드가 없다`);
+    }
+  }
+
+  const baseline = doc?.baseline;
+  if (baseline !== undefined) {
+    if (!isPlainDate(baseline.savedAt)) {
+      problems.push(`기준선의 savedAt이 YYYY-MM-DD가 아니다: ${baseline.savedAt}`);
+    }
+    if (!isPlainDate(baseline.anchor?.start)) {
+      problems.push(`기준선의 착수일이 YYYY-MM-DD가 아니다: ${baseline.anchor?.start}`);
+    }
+    const baselineCalendars = arr(baseline.calendars, "기준선의 calendars") as WorkCalendar[];
+    if (!new Set(baselineCalendars.map((c) => c.id)).has(baseline.calendarId)) {
+      problems.push(`기준선의 calendarId '${baseline.calendarId}'에 해당하는 캘린더가 없다`);
+    }
+    // 기준선은 스스로 완결돼야 한다. 지금 문서의 활동을 가리키게 두면 활동을 지우는 순간
+    // 기준선이 조용히 반쪽이 된다.
+    const baselineIds = new Set<string>();
+    for (const a of arr(baseline.activities, "기준선의 activities") as BaselineActivity[]) {
+      if (baselineIds.has(a.id)) problems.push(`기준선의 활동 id가 중복이다: ${a.id}`);
+      baselineIds.add(a.id);
+      if (!KINDS.includes(a.kind)) problems.push(`기준선 활동 '${a.id}'의 kind가 잘못됐다: ${a.kind}`);
+      if (!BASES.includes(a.basis)) problems.push(`기준선 활동 '${a.id}'의 basis가 잘못됐다: ${a.basis}`);
+      if (!Number.isInteger(a.duration) || a.duration < 0) {
+        problems.push(`기준선 활동 '${a.id}'의 duration은 0 이상 정수여야 한다: ${a.duration}`);
+      }
+    }
+    for (const l of arr(baseline.links, "기준선의 links") as Link[]) {
+      if (!baselineIds.has(l.from) || !baselineIds.has(l.to)) {
+        problems.push(`기준선의 연결 '${l.id}'가 기준선에 없는 활동을 가리킨다`);
+      }
     }
   }
 

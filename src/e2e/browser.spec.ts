@@ -233,3 +233,44 @@ test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) =>
   await page.locator("header").click({ position: { x: 8, y: 8 } });
   await expect(menu).toHaveCount(0);
 });
+
+/**
+ * 기준선. 델타 계산은 단위 테스트가 촘촘히 본다 — 여기서는 **잡은 것이 화면에 나타나고
+ * 뒤에 달라진 것이 잡히는가**만 본다.
+ */
+test("기준선을 잡으면 기준 대비가 머리와 표에 나타난다", async ({ page }) => {
+  await expect(page.getByText(/기준 대비/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "기준선" }).click();
+  await page.getByLabel("기준선 이름").fill("계약 시점");
+  await page.getByRole("button", { name: /지금 계획을 기준선으로/ }).click();
+
+  // 막 잡았으니 종료는 그대로다
+  await expect(page.getByText(/기준 대비/).first()).toBeVisible();
+
+  await page.getByRole("tab", { name: /표/ }).click();
+  await expect(page.getByRole("columnheader", { name: "기준 ES" })).toBeVisible();
+  await expect(page.getByText("계약 시점")).toBeVisible();
+  await expect(page.getByText(/밀림 0 · 당김 0 · 추가 0 · 빠짐 0/)).toBeVisible();
+
+  // 기준선 뒤에 들어온 활동은 `추가`로 잡힌다
+  await page.getByRole("tab", { name: /흐름/ }).click();
+  await page.getByRole("button", { name: "+ 활동" }).click();
+  await page.getByRole("tab", { name: /표/ }).click();
+  await expect(page.getByText(/추가 1/)).toBeVisible();
+});
+
+test("기준선을 잡으면 요약 HTML 에도 실린다", async ({ page }) => {
+  await page.getByRole("button", { name: "기준선" }).click();
+  await page.getByRole("button", { name: /지금 계획을 기준선으로/ }).click();
+
+  await page.getByRole("button", { name: "내보내기" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
+  ]);
+
+  const html = await readFile((await download.path())!, "utf8");
+  expect(html).toContain("기준선 대비");
+  expect(html).toContain("기준선과 달라진 활동이 없습니다");
+});
