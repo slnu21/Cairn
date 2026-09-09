@@ -123,6 +123,8 @@ export function Inspector({
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<"pred" | "succ" | null>(null);
   const [naFor, setNaFor] = useState<string | null>(null);
+  /** 열기에 실패한 파일 경로. 오류를 누른 자리에서도 보여 주려고 따로 들고 있다. */
+  const [missingFile, setMissingFile] = useState<string | null>(null);
   const [naReason, setNaReason] = useState("");
 
   const activity = selectedId ? doc.activities.find((a) => a.id === selectedId) : undefined;
@@ -260,8 +262,25 @@ export function Inspector({
         </button>
       </div>
 
+      {/* 인스펙터는 세로로 길어서 아래쪽(파일·메모)에서 누른 오류가 위에 뜨면 화면 밖이다.
+          실제로 파일이 옮겨졌을 때 "아무 반응 없다"로 보고됐다 — 패널에 붙여 둔다. */}
       {error && (
-        <div style={{ margin: "0 0 10px", padding: "7px 10px", borderRadius: 6, fontSize: 12, background: "#FCF3F1", border: "1px solid #E8C9C4", color: T.critical }}>
+        <div
+          role="alert"
+          style={{
+            position: "sticky",
+            top: -16,
+            zIndex: 3,
+            margin: "0 0 10px",
+            padding: "7px 10px",
+            borderRadius: 6,
+            fontSize: 12,
+            background: "#FCF3F1",
+            border: "1px solid #E8C9C4",
+            color: T.critical,
+            boxShadow: "0 2px 6px rgba(17,26,35,0.08)",
+          }}
+        >
           {error}
         </div>
       )}
@@ -519,7 +538,18 @@ export function Inspector({
             if (path) onChange(addFileRef(doc, activity.id, path));
           })
         }
-        onOpen={(path) => void attempt(() => onOpenFilePath(path))}
+        onOpen={(path) =>
+          void attempt(async () => {
+            try {
+              await onOpenFilePath(path);
+              setMissingFile(null);
+            } catch (e) {
+              setMissingFile(path);
+              throw e;
+            }
+          })
+        }
+        missingPath={missingFile}
         onLabel={(path, label) => apply(() => updateFileRef(doc, activity.id, path, { label }))}
         onRemove={(path) => apply(() => removeFileRef(doc, activity.id, path))}
       />
