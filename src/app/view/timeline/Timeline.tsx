@@ -24,7 +24,7 @@ export interface TimelineProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** 주지 않으면 읽기 전용이다 — 막대를 끌 수 없다. */
-  onChange?: (next: CairnDoc) => void;
+  onChange?: (next: CairnDoc, mergeKey?: string) => void;
 }
 
 const NAME_WIDTH = 232;

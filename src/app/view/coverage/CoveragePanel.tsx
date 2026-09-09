@@ -18,7 +18,8 @@ export interface CoveragePanelProps {
   doc: CairnDoc;
   template: readonly TemplateItem[];
   coverage: CoverageResult;
-  onChange: (next: CairnDoc) => void;
+  /** `mergeKey` 를 주면 같은 칸을 이어 고치는 동안 되돌리기 한 걸음으로 합쳐진다. */
+  onChange: (next: CairnDoc, mergeKey?: string) => void;
   onSelect: (activityId: string) => void;
 }
 
@@ -71,9 +72,9 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
   const templateById = new Map(template.map((t) => [t.id, t]));
   const gates = allGateStatuses(doc);
 
-  const apply = (fn: () => CairnDoc) => {
+  const apply = (fn: () => CairnDoc, mergeKey?: string) => {
     try {
-      onChange(fn());
+      onChange(fn(), mergeKey);
       setError(null);
       setAsking(null);
     } catch (e) {
@@ -273,7 +274,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: phase.color, flex: "0 0 10px" }} />
                 <input
                   value={phase.name}
-                  onChange={(e) => apply(() => updatePhase(doc, phase.id, { name: e.target.value }))}
+                  onChange={(e) => apply(() => updatePhase(doc, phase.id, { name: e.target.value }), `phase:${phase.id}`)}
                   style={{
                     border: `1px solid transparent`,
                     borderRadius: 5,
