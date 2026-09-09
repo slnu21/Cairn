@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { coverage } from "./coverage";
+import { addGateCriterion, setAdoption } from "./decisions";
+import { updateProject } from "./edit";
+import { escapeHtml, summaryHtml, type SummaryInput } from "./export";
+import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
+import { schedule } from "./schedule";
+import { blankProject } from "./template";
+import type { CairnDoc } from "./doc";
+
+const TODAY = "2026-09-09";
+
+function input(doc: CairnDoc, extra: Partial<SummaryInput> = {}): SummaryInput {
+  return {
+    doc,
+    result: schedule(doc, { today: TODAY }),
+    coverage: coverage(doc),
+    today: TODAY,
+    ...extra,
+  };
+}
+
+const html = summaryHtml(input(EQUIPMENT_INTRO_DOC));
+
+/** 흐름 지도를 직렬화하면 실제로 이런 것이 들어온다 — 이름공간과 조각 참조를 함께 본다. */
+const MAP_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200">' +
+  '<defs><marker id="arrow"><path d="M0 0"/></marker></defs>' +
+  '<path d="M0 0 L9 9" marker-end="url(#arrow)"/></svg>';
+
+/**
+ * "가져오는 것이 없다"를 본다. `xmlns` 의 w3.org 는 **이름공간의 이름이지 주소가 아니다** —
+ * 브라우저가 그리로 가지 않으므로 빼고 센다. 이걸 구분하지 않으면 지도를 담은 순간
+ * 검사가 거짓으로 실패한다(실제로 그렇게 걸렸다).
+ */
+function fetchable(document: string): string {
+  return document.replace(/\sxmlns(:\w+)?="[^"]*"/g, "");
+}
+
+describe("escapeHtml", () => {
+  it("`&` 를 두 번 이스케이프하지 않는다", () => {
+    expect(escapeHtml("a<b>&\"c\"")).toBe("a&lt;b&gt;&amp;&quot;c&quot;");
+  });
+
+  it("바꿀 것이 없으면 그대로 둔다", () => {
+    expect(escapeHtml("설비·장비 도입 (A라인)")).toBe("설비·장비 도입 (A라인)");
+  });
+});
+
+describe("요약 HTML — 완결형 단일 파일", () => {
+  it("한 장짜리 완결 문서다", () => {
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html.trimEnd().endsWith("</html>")).toBe(true);
+    expect(html).toContain("<style>");
+  });
+
+  it("바깥에서 가져오는 것이 없다 — 오프라인에서 똑같이 보여야 한다", () => {
+    // 지도까지 담은 쪽이 가장 빡빡한 경우다
+    const withMap = fetchable(summaryHtml(input(EQUIPMENT_INTRO_DOC, { svg: MAP_SVG })));
+    expect(withMap).not.toMatch(/https?:\/\//);
+    expect(withMap).not.toMatch(/<link\b/i);
+    expect(withMap).not.toMatch(/<script\b/i);
+    expect(withMap).not.toMatch(/@import/i);
+    expect(withMap).not.toMatch(/\bsrc\s*=/i);
+    // `url()` 과 `href` 는 이 문서 안의 조각(`#...`)만 가리켜야 한다
+    expect(withMap).not.toMatch(/url\(\s*['"]?(?!#)/i);
+    expect(withMap).not.toMatch(/\bhref\s*=\s*['"]?(?!#)/i);
+  });
+
+  it("조각 참조는 남겨 둔다 — 화살촉이 사라지면 지도가 아니다", () => {
+    const withMap = summaryHtml(input(EQUIPMENT_INTRO_DOC, { svg: MAP_SVG }));
+    expect(withMap).toContain("url(#arrow)");
+  });
+
+  it("같은 입력이면 같은 문서가 나온다 — 안에서 시각을 읽지 않는다", () => {
+    expect(summaryHtml(input(EQUIPMENT_INTRO_DOC))).toBe(html);
+  });
+
+  it("인쇄(PDF)를 위한 규칙을 들고 있다", () => {
+    expect(html).toContain("@media print");
+    expect(html).toContain("@page");
+  });
+});
+
+describe("요약 HTML — 내용", () => {
+  it("프로젝트 머리와 요약 수치가 들어간다", () => {
+    expect(html).toContain(EQUIPMENT_INTRO_DOC.project.name);
+    expect(html).toContain(EQUIPMENT_INTRO_DOC.project.anchor.start);
+    expect(html).toContain("종료");
+    expect(html).toContain("임계경로");
+    expect(html).toContain(`기준일 ${TODAY}`);
+  });
+
+  it("미결정 항목이 이름과 함께 남는다 — 이 앱의 요지가 종이에서도 살아야 한다", () => {
+    const undecided = coverage(EQUIPMENT_INTRO_DOC).rows.filter((r) => r.state === "undecided");
+    expect(undecided.length).toBeGreaterThan(0);
+    expect(html).toContain("미결정");
+    for (const row of undecided) expect(html).toContain(row.name);
+  });
+
+  it("해당없음은 사유까지 적는다 — 사유 없는 제외를 막는 것이 요지다", () => {
+    const na = EQUIPMENT_INTRO_DOC.activities.find((a) => a.adoption === "na")!;
+    expect(html).toContain("해당없음");
+    expect(html).toContain(na.naReason!);
+  });
+
+  it("해당없음 활동은 활동 표에서 빠진다 — 일정에 없는 것을 있는 척하지 않는다", () => {
+    const na = EQUIPMENT_INTRO_DOC.activities.find((a) => a.adoption === "na")!;
+    const activityTable = html.slice(html.indexOf("<h2>활동</h2>"), html.indexOf("<h2>점검"));
+    expect(activityTable).not.toContain(na.name);
+  });
+
+  it("게이트의 남은 조건 문장이 들어간다", () => {
+    const gate = EQUIPMENT_INTRO_DOC.gates.find((g) => g.criteria.some((c) => !c.done))!;
+    const unmet = gate.criteria.find((c) => !c.done)!;
+    expect(html).toContain("게이트");
+    expect(html).toContain(unmet.text);
+  });
+
+  it("파생값이 계산 결과라는 것을 꼬리에 밝힌다", () => {
+    expect(html).toContain("계산한 값");
+  });
+});
+
+describe("요약 HTML — 흐름 지도", () => {
+  it("주면 그대로 끼워 넣는다", () => {
+    const withMap = summaryHtml(input(EQUIPMENT_INTRO_DOC, { svg: "<svg><g/></svg>" }));
+    expect(withMap).toContain('<figure class="map"><svg><g/></svg></figure>');
+  });
+
+  it("안 주면 자리도 만들지 않는다", () => {
+    expect(html).not.toContain('<figure class="map">');
+  });
+});
+
+describe("요약 HTML — 이름을 믿지 않는다", () => {
+  it("이름에 든 마크업을 이스케이프한다", () => {
+    const doc = updateProject(EQUIPMENT_INTRO_DOC, { name: '<img>"A&B"' });
+    const out = summaryHtml(input(doc));
+    expect(out).not.toContain('<img>"A&B"');
+    expect(out).toContain("&lt;img&gt;&quot;A&amp;B&quot;");
+    // 제목에도 같은 이름이 들어가므로 거기서 새지 않아야 한다
+    expect(out).toContain("<title>&lt;img&gt;&quot;A&amp;B&quot; — 요약</title>");
+  });
+
+  it("해당없음 사유에 든 마크업도 이스케이프한다", () => {
+    const doc = setAdoption(EQUIPMENT_INTRO_DOC, "X1", "na", "<b>대상 아님</b>");
+    const out = summaryHtml(input(doc));
+    expect(out).not.toContain("<b>대상 아님</b>");
+    expect(out).toContain("&lt;b&gt;대상 아님&lt;/b&gt;");
+  });
+
+  it("게이트 조건에 든 마크업도 이스케이프한다", () => {
+    const doc = addGateCriterion(EQUIPMENT_INTRO_DOC, "A5", "<hr> 승인");
+    const out = summaryHtml(input(doc));
+    expect(out).not.toContain("<hr> 승인");
+    expect(out).toContain("&lt;hr&gt; 승인");
+  });
+});
+
+describe("요약 HTML — 빈 프로젝트", () => {
+  const blank = blankProject({ name: "빈 프로젝트", start: "2026-09-07" });
+  const out = summaryHtml(input(blank));
+
+  it("활동도 템플릿도 없어도 문서가 나온다", () => {
+    expect(out.startsWith("<!doctype html>")).toBe(true);
+    expect(out).toContain("아직 활동이 없습니다");
+    expect(out).toContain("템플릿 항목이 없습니다");
+  });
+
+  it("게이트가 없으면 게이트 절을 만들지 않는다", () => {
+    expect(out).not.toContain("<h2>게이트</h2>");
+  });
+});

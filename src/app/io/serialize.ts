@@ -4,6 +4,7 @@
  * 파생값(ES/EF/LS/LF/총여유)은 저장하지 않는다 — 문서에는 입력만 들어간다.
  */
 
+import type { PlainDate } from "../core/date";
 import { migrate, SCHEMA_VERSION, type CairnDoc } from "../core/doc";
 import { templateItems, type ProjectTemplate } from "../core/template";
 import { findBuiltInTemplate } from "../core/templates";
@@ -50,6 +51,19 @@ export function toFileName(projectName: string): string {
 
 export function toTemplateFileName(templateName: string): string {
   return `${sanitize(templateName, "템플릿")}.${TEMPLATE_EXTENSION}`;
+}
+
+/**
+ * 내보내기 파일 이름. **날짜를 붙인다** — 내보낸 문서의 일정 값은 뽑은 시점의 계산 결과라
+ * 언제 뽑았는지가 곧 내용의 일부다. 이름만 보고 두 장을 구별할 수 있어야 한다.
+ */
+export function toExportFileName(
+  projectName: string,
+  what: string,
+  extension: string,
+  date: PlainDate,
+): string {
+  return `${sanitize(projectName, "프로젝트")}-${what}-${date}.${extension}`;
 }
 
 export function serializeTemplate(template: ProjectTemplate): string {

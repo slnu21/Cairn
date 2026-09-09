@@ -6,6 +6,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/broken-link.cairn", import.meta.url));
@@ -173,4 +174,62 @@ test("템플릿 항목을 더하고 지운다 — 편집은 한 번 눌러야 �
 
   await expect(remove).toHaveCount(0);
   expect(await count()).toBe(before);
+});
+
+/**
+ * 내보내기. 단위 테스트는 `core/export` 가 옳은 문자열을 만든다는 것까지만 말해 준다 —
+ * **파일이 실제로 나오는가, 그 파일이 열리는 물건인가**는 브라우저에서만 보인다.
+ */
+test("요약을 한 장짜리 HTML 로 내보낸다", async ({ page }) => {
+  // 흐름이 아닌 화면에서 부른다 — 지도를 담으려면 잠깐 흐름에 다녀와야 한다
+  await page.getByRole("tab", { name: /점검/ }).click();
+
+  await page.getByRole("button", { name: "내보내기" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
+  ]);
+
+  expect(download.suggestedFilename()).toMatch(/-요약-\d{4}-\d{2}-\d{2}\.html$/);
+  const html = await readFile((await download.path())!, "utf8");
+
+  expect(html.startsWith("<!doctype html>")).toBe(true);
+  // 완결형 단일 파일 — 바깥에서 가져오는 것이 없어야 오프라인에서 똑같이 보인다.
+  // `xmlns` 의 w3.org 는 이름공간의 이름이지 주소가 아니라 빼고 센다.
+  const fetchable = html.replace(/\sxmlns(:\w+)?="[^"]*"/g, "");
+  expect(fetchable).not.toMatch(/https?:\/\//);
+  expect(fetchable).not.toMatch(/<script\b|<link\b|@import/i);
+  expect(fetchable).not.toMatch(/\bsrc\s*=/i);
+  expect(fetchable).not.toMatch(/url\(\s*['"]?(?!#)/i);
+  expect(html).toContain('<figure class="map">');
+  expect(html).toContain("미결정");
+
+  // 지도를 담으려고 흐름에 다녀왔어도 보던 화면으로 돌아온다
+  await expect(page.getByRole("tab", { name: /점검/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("흐름 지도를 PNG 로 내보낸다", async ({ page }) => {
+  await page.getByRole("button", { name: "내보내기" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /흐름 지도 PNG 저장/ }).click(),
+  ]);
+
+  expect(download.suggestedFilename()).toMatch(/-흐름지도-\d{4}-\d{2}-\d{2}\.png$/);
+  const bytes = await readFile((await download.path())!);
+
+  // 확장자만 보면 빈 파일도 통과한다. 매직 바이트와 크기를 본다
+  expect(bytes.subarray(0, 8)).toEqual(
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  expect(bytes.byteLength).toBeGreaterThan(5000);
+});
+
+test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) => {
+  const menu = page.getByRole("menu");
+  await page.getByRole("button", { name: "내보내기" }).click();
+  await expect(menu).toBeVisible();
+
+  await page.locator("header").click({ position: { x: 8, y: 8 } });
+  await expect(menu).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DocError, SCHEMA_VERSION } from "../core/doc";
 import { EQUIPMENT_INTRO_DOC } from "../core/fixtures/equipmentIntro";
 import { schedule } from "../core/schedule";
-import { parseDoc, serializeDoc, toFileName } from "./serialize";
+import { parseDoc, serializeDoc, toExportFileName, toFileName } from "./serialize";
 
 describe("직렬화 왕복", () => {
   it("저장했다 열면 같은 문서다", () => {
@@ -70,5 +70,28 @@ describe("toFileName", () => {
 
   it("점으로 끝나는 이름을 만들지 않는다", () => {
     expect(toFileName("보고서...")).toBe("보고서.cairn");
+  });
+});
+
+describe("toExportFileName", () => {
+  it("무엇을 언제 뽑았는지가 이름에 남는다", () => {
+    expect(toExportFileName("A라인 비전검사기 도입", "요약", "html", "2026-09-09")).toBe(
+      "A라인 비전검사기 도입-요약-2026-09-09.html",
+    );
+    expect(toExportFileName("A라인 비전검사기 도입", "흐름지도", "png", "2026-09-09")).toBe(
+      "A라인 비전검사기 도입-흐름지도-2026-09-09.png",
+    );
+  });
+
+  it("Windows 파일명에 못 쓰는 문자를 걷어낸다", () => {
+    expect(toExportFileName('A/B: "C"', "요약", "html", "2026-09-09")).toBe(
+      "A B C-요약-2026-09-09.html",
+    );
+  });
+
+  it("이름이 비면 대체값을 쓴다", () => {
+    expect(toExportFileName("   ", "요약", "html", "2026-09-09")).toBe(
+      "프로젝트-요약-2026-09-09.html",
+    );
   });
 });

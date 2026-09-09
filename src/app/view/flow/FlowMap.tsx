@@ -56,6 +56,9 @@ const META_SIZE = 10.6;
 /** 게이트 레인 높이. 월 눈금 아래, 단계 띠 위. */
 const GATE_LANE = 46;
 
+/** 내보내기가 이 SVG 를 찾는 이름. 두 곳에 손으로 적으면 언젠가 갈라진다. */
+export const FLOW_MAP_LABEL = "프로젝트 흐름 지도";
+
 export function FlowMap(props: FlowMapProps) {
   const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly, onChange } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -312,7 +315,7 @@ export function FlowMap(props: FlowMapProps) {
           width={svgWidth}
           height={svgHeight}
           role="img"
-          aria-label="프로젝트 흐름 지도"
+          aria-label={FLOW_MAP_LABEL}
           style={{ display: "block", font: FONT }}
         >
           <defs>

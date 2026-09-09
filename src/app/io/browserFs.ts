@@ -15,7 +15,7 @@ import {
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 interface FsaWritable {
-  write(data: string): Promise<void>;
+  write(data: string | Blob): Promise<void>;
   close(): Promise<void>;
 }
 interface FsaFileHandle {
@@ -29,7 +29,7 @@ type SavePicker = (opts?: Record<string, unknown>) => Promise<FsaFileHandle>;
 const RECENT_KEY = "cairn.recent";
 
 const pickerTypes = (kind: FileKind) => [
-  { description: kind.name, accept: { "application/json": [`.${kind.extension}`] } },
+  { description: kind.name, accept: { [kind.mime]: [`.${kind.extension}`] } },
 ];
 
 function pickers(): { open?: OpenPicker; save?: SavePicker } {
@@ -42,8 +42,8 @@ function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === "AbortError";
 }
 
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+function download(name: string, data: BlobPart, mime: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -144,8 +144,38 @@ export function createBrowserAdapter(): FileAdapter {
           throw e;
         }
       }
-      download(target.suggestedName, text);
+      download(target.suggestedName, text, fileKind.mime);
       return `browser:0:${target.suggestedName}`;
+    },
+
+    /**
+     * 내보낸 그림은 여는 파일이 아니라 나가는 파일이다. 핸들을 기억해 두지 않는다 —
+     * 기억해 두면 다음 저장이 조용히 지난번 PNG 를 덮어쓴다.
+     */
+    async saveBinary(
+      target: SaveTarget,
+      bytes: Uint8Array,
+      fileKind: FileKind,
+    ): Promise<string | null> {
+      const blob = new Blob([bytes], { type: fileKind.mime });
+      const { save } = pickers();
+      if (save) {
+        try {
+          const handle = await save({
+            suggestedName: target.suggestedName,
+            types: pickerTypes(fileKind),
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return handle.name;
+        } catch (e) {
+          if (isAbort(e)) return null;
+          throw e;
+        }
+      }
+      download(target.suggestedName, blob, fileKind.mime);
+      return target.suggestedName;
     },
 
     async readRecent(): Promise<RecentEntry[]> {
