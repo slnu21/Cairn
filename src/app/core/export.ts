@@ -13,6 +13,7 @@
  */
 
 import { attention, type AttentionItem } from "./attention";
+import { compareToBaseline, type BaselineDiff } from "./baseline";
 import type { CoverageResult, CoverageRow } from "./coverage";
 import { gateStatus } from "./decisions";
 import type { ActivityStatus, CairnDoc, Phase } from "./doc";
@@ -43,6 +44,13 @@ const STATUS_LABEL: Record<ActivityStatus, string> = {
 const REQUIREMENT_LABEL = { required: "필수", recommended: "권장", conditional: "조건부" } as const;
 
 const STATE_LABEL = { adopted: "채택", na: "해당없음", undecided: "미결정" } as const;
+
+const CHANGE_LABEL = { kept: "밀림", added: "추가", removed: "빠짐" } as const;
+
+/** 밀림은 부호를 살려 보여 준다. 0 은 이 표에 오지 않는다. */
+function shift(days: number): string {
+  return days > 0 ? `+${days}일` : `${days}일`;
+}
 
 /**
  * `&` 를 먼저 바꿔야 한다. 나중에 바꾸면 앞서 넣은 실체참조의 `&` 를 두 번 이스케이프한다.
@@ -101,7 +109,7 @@ footer { margin-top: 26px; padding-top: 9px; border-top: 1px solid #D4DAE1; colo
 @page { size: A4; margin: 14mm }
 `;
 
-function figures(input: SummaryInput): string {
+function figures(input: SummaryInput, diff: BaselineDiff | null): string {
   const { doc, result, coverage } = input;
   const late = result.alerts.filter((a) => a.kind === "late").length;
   const unmetGates = doc.gates.filter((g) => !gateStatus(doc, g.activityId)?.passable).length;
@@ -114,12 +122,51 @@ function figures(input: SummaryInput): string {
     [String(late), "지연", late > 0],
     [String(unmetGates), "게이트 미충족", unmetGates > 0],
   ];
+  if (diff) cells.push([shift(diff.finishShift), "기준 대비", diff.finishShift > 0]);
   return `<section class="figures">${cells
     .map(
       ([value, label, bad]) =>
         `<div><b${bad ? ' class="bad"' : ""}>${escapeHtml(value)}</b><span>${label}</span></div>`,
     )
     .join("")}</section>`;
+}
+
+/**
+ * 기준선 대비. **움직이지 않은 줄은 싣지 않는다** — 스물일곱 줄의 `0일` 은 읽는 사람에게
+ * 아무것도 말해 주지 않고, 정작 밀린 두 줄을 덮는다.
+ */
+function baselineSection(diff: BaselineDiff | null): string {
+  if (!diff) return "";
+
+  const moved = diff.rows
+    .filter((r) => r.change !== "kept" || (r.finishShift ?? 0) !== 0)
+    .sort((a, b) => Math.abs(b.finishShift ?? 0) - Math.abs(a.finishShift ?? 0));
+
+  const head = `<h2>기준선 대비</h2>
+<p class="muted">기준선 <b style="color:#111A23">${escapeHtml(diff.label)}</b>(${escapeHtml(diff.savedAt)}) 대비입니다. 종료 ${escapeHtml(diff.baselineFinish)} → <b style="color:#111A23">${escapeHtml(diff.finish)}</b> · <b class="${diff.finishShift > 0 ? "bad" : ""}">${shift(diff.finishShift)}</b>. 밀림은 근무일 기준이며, 기준선은 그때의 <b style="color:#111A23">입력</b>을 얼려 두고 지금과 같은 방식으로 다시 계산한 것입니다.</p>`;
+
+  if (moved.length === 0) {
+    return `${head}<p class="muted">기준선과 달라진 활동이 없습니다.</p>`;
+  }
+
+  const rows = moved
+    .map(
+      (r) => `<tr>
+<td>${escapeHtml(r.name)}</td>
+<td>${CHANGE_LABEL[r.change]}</td>
+<td class="num">${escapeHtml(r.base?.es ?? "—")}</td>
+<td class="num">${escapeHtml(r.base?.ef ?? "—")}</td>
+<td class="num">${escapeHtml(r.current?.es ?? "—")}</td>
+<td class="num">${escapeHtml(r.current?.ef ?? "—")}</td>
+<td class="num${(r.finishShift ?? 0) > 0 ? " bad" : ""}">${r.finishShift === undefined ? "—" : shift(r.finishShift)}</td>
+</tr>`,
+    )
+    .join("");
+
+  return `${head}
+<table><thead><tr>
+<th>활동</th><th>구분</th><th class="num">기준 착수</th><th class="num">기준 종료</th><th class="num">지금 착수</th><th class="num">지금 종료</th><th class="num">밀림</th>
+</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function attentionSection(items: readonly AttentionItem[]): string {
@@ -238,6 +285,7 @@ export function summaryHtml(input: SummaryInput): string {
   const { doc, result, coverage, today } = input;
   const phases = [...doc.phases].sort((a, b) => a.order - b.order);
   const items = attention({ doc, result, coverage, today });
+  const diff = doc.baseline ? compareToBaseline(doc, doc.baseline, result) : null;
 
   const head = [
     doc.project.code,
@@ -261,9 +309,10 @@ export function summaryHtml(input: SummaryInput): string {
 <body>
 <h1>${escapeHtml(doc.project.name)}</h1>
 <p class="meta">${escapeHtml(head)}</p>
-${figures(input)}
+${figures(input, diff)}
 ${input.svg ? `<figure class="map">${input.svg}</figure>` : ""}
 ${attentionSection(items)}
+${baselineSection(diff)}
 ${activitySection(input, phases)}
 ${coverageSection(coverage.rows, phases)}
 ${gateSection(doc)}

@@ -7,11 +7,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attention } from "./core/attention";
+import { compareToBaseline } from "./core/baseline";
 import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
-import { addActivity } from "./core/edit";
+import { addActivity, clearBaseline, renameBaseline, setBaseline } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
   canRedo,
@@ -104,8 +105,10 @@ export function App() {
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [importedTemplates, setImportedTemplates] = useState<ProjectTemplate[]>([]);
-  const [showExport, setShowExport] = useState(false);
-  const exportRef = useRef<HTMLSpanElement>(null);
+  // 툴바 드롭다운은 한 번에 하나만 열린다. 둘을 각각 boolean 으로 두면 언젠가 같이 열린다.
+  const [menu, setMenu] = useState<"export" | "baseline" | null>(null);
+  const [baselineLabel, setBaselineLabel] = useState("");
+  const menuRef = useRef<HTMLSpanElement>(null);
   const busy = useRef(false);
   const today = useMemo(() => todayLocal(), []);
 
@@ -118,6 +121,11 @@ export function App() {
   const attentionItems = useMemo(
     () => attention({ doc, result, coverage: cov, today }),
     [doc, result, cov, today],
+  );
+  // 기준선은 파생값을 담지 않으므로 볼 때마다 다시 계산한다 — 얼려 둔 입력으로 한 번 더.
+  const baseDiff = useMemo(
+    () => (doc.baseline ? compareToBaseline(doc, doc.baseline, result) : null),
+    [doc, result],
   );
 
   const remember = useCallback(
@@ -318,10 +326,24 @@ export function App() {
     };
   };
 
+  const openMenu = (which: "export" | "baseline") => {
+    setMenu((m) => (m === which ? null : which));
+    if (which === "baseline") setBaselineLabel(doc.baseline?.label ?? "");
+  };
+
+  const applyEdit = (fn: () => CairnDoc) => {
+    try {
+      edit(fn());
+      setMenu(null);
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
   const exportSummary = async () => {
     if (busy.current) return;
     busy.current = true;
-    setShowExport(false);
+    setMenu(null);
     try {
       const { svg, restore } = await borrowFlowSvg();
       const map = svg ? serializeSvg(svg) : undefined;
@@ -344,7 +366,7 @@ export function App() {
   const exportFlowImage = async () => {
     if (busy.current) return;
     busy.current = true;
-    setShowExport(false);
+    setMenu(null);
     try {
       const { svg, restore } = await borrowFlowSvg();
       if (!svg) {
@@ -367,7 +389,7 @@ export function App() {
   };
 
   const printSummary = async () => {
-    setShowExport(false);
+    setMenu(null);
     try {
       const { svg, restore } = await borrowFlowSvg();
       const map = svg ? serializeSvg(svg) : undefined;
@@ -394,7 +416,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelectedId(null);
-        setShowExport(false);
+        setMenu(null);
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
@@ -413,13 +435,13 @@ export function App() {
   }, [undo, redo]);
 
   useEffect(() => {
-    if (!showExport) return;
+    if (!menu) return;
     const onDown = (e: MouseEvent) => {
-      if (!exportRef.current?.contains(e.target as Node)) setShowExport(false);
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [showExport]);
+  }, [menu]);
 
   const lateCount = result.alerts.filter((a) => a.kind === "late").length;
 
@@ -466,16 +488,104 @@ export function App() {
             <button style={button} onClick={() => void saveAsTemplate()} title="지금 프로젝트를 템플릿 파일로 저장합니다">
               템플릿으로 저장
             </button>
-            <span ref={exportRef} style={{ position: "relative", display: "inline-flex" }}>
+            <span ref={menuRef} style={{ position: "relative", display: "inline-flex", gap: 6 }}>
+              <button
+                style={{ ...button, ...(doc.baseline ? { borderColor: T.rule } : {}) }}
+                onClick={() => openMenu("baseline")}
+                aria-expanded={menu === "baseline"}
+                title="지금 계획을 기준선으로 얼려 두고, 뒤에 무엇이 밀렸는지 견줍니다"
+              >
+                기준선
+              </button>
+              {menu === "baseline" && (
+                <div
+                  role="menu"
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 5px)",
+                    right: 0,
+                    zIndex: 50,
+                    width: 268,
+                    padding: 5,
+                    background: T.surface,
+                    border: `1px solid ${T.rule}`,
+                    borderRadius: 7,
+                    boxShadow: "0 10px 30px rgba(17,26,35,.2)",
+                    textAlign: "left",
+                  }}
+                >
+                  <p style={{ margin: 0, padding: "6px 9px", fontSize: 11.5, color: T.ink3, lineHeight: 1.5 }}>
+                    {doc.baseline ? (
+                      <>
+                        지금 기준선 <b style={{ color: T.ink }}>{doc.baseline.label ?? doc.baseline.savedAt}</b> ·{" "}
+                        {doc.baseline.savedAt}
+                      </>
+                    ) : (
+                      <>지금 계획을 얼려 두면 뒤에 무엇이 얼마나 밀렸는지 견줄 수 있습니다.</>
+                    )}
+                  </p>
+                  <input
+                    value={baselineLabel}
+                    placeholder="이름 (예: 계약 시점)"
+                    aria-label="기준선 이름"
+                    onChange={(e) => setBaselineLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }));
+                      }
+                    }}
+                    style={{
+                      width: "calc(100% - 10px)",
+                      margin: "0 5px 5px",
+                      border: `1px solid ${T.rule}`,
+                      borderRadius: 5,
+                      padding: "4px 7px",
+                      font: "inherit",
+                      fontSize: 12,
+                    }}
+                  />
+                  <button
+                    style={menuItem}
+                    onClick={() => applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }))}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  >
+                    {doc.baseline ? "지금 계획으로 다시 잡기" : "지금 계획을 기준선으로"}
+                    <span style={menuHint}>얼리는 것은 그때의 입력입니다 — 볼 때마다 다시 계산합니다</span>
+                  </button>
+                  {doc.baseline && (
+                    <>
+                      <button
+                        style={menuItem}
+                        onClick={() => applyEdit(() => renameBaseline(doc, baselineLabel))}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      >
+                        이름만 바꾸기
+                        <span style={menuHint}>얼려 둔 입력은 건드리지 않습니다</span>
+                      </button>
+                      <button
+                        style={{ ...menuItem, color: T.critical }}
+                        onClick={() => applyEdit(() => clearBaseline(doc))}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      >
+                        기준선 지우기
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
               <button
                 style={button}
-                onClick={() => setShowExport((v) => !v)}
-                aria-expanded={showExport}
+                onClick={() => openMenu("export")}
+                aria-expanded={menu === "export"}
                 title="요약 한 장·흐름 지도 그림으로 내보냅니다"
               >
                 내보내기
               </button>
-              {showExport && (
+              {menu === "export" && (
                 <div
                   role="menu"
                   style={{
@@ -531,6 +641,15 @@ export function App() {
           <span>임계경로 <b style={{ color: T.critical }}>{result.criticalPath.length}</b>건</span>
           <span>미결정 <b style={{ color: T.critical }}>{cov.undecided}</b>건</span>
           {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
+          {baseDiff && (
+            <span title={`기준선 ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
+              기준 대비{" "}
+              <b style={{ color: baseDiff.finishShift > 0 ? T.critical : baseDiff.finishShift < 0 ? T.ok : T.ink }}>
+                {baseDiff.finishShift > 0 ? `+${baseDiff.finishShift}` : baseDiff.finishShift}
+              </b>
+              일
+            </span>
+          )}
           {recent.length > 0 && (
             <span style={{ display: "flex", gap: 6, alignItems: "center", color: T.ink3, fontSize: 11.5 }}>
               최근:
@@ -715,7 +834,14 @@ export function App() {
           />
         )}
         {view === "table" && (
-          <TablePanel doc={doc} result={result} coverage={cov} selectedId={selectedId} onSelect={setSelectedId} />
+          <TablePanel
+            doc={doc}
+            result={result}
+            coverage={cov}
+            diff={baseDiff}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
         )}
       </div>
 

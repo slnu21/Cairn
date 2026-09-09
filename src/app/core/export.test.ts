@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { coverage } from "./coverage";
 import { addGateCriterion, setAdoption } from "./decisions";
-import { updateProject } from "./edit";
+import { addActivity, removeActivity, setBaseline, updateActivity, updateProject } from "./edit";
 import { escapeHtml, summaryHtml, type SummaryInput } from "./export";
 import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
@@ -170,5 +170,55 @@ describe("요약 HTML — 빈 프로젝트", () => {
 
   it("게이트가 없으면 게이트 절을 만들지 않는다", () => {
     expect(out).not.toContain("<h2>게이트</h2>");
+  });
+});
+
+describe("요약 HTML — 기준선 대비", () => {
+  const based = setBaseline(EQUIPMENT_INTRO_DOC, { savedAt: TODAY, label: "계약 시점" });
+
+  it("기준선이 없으면 절도 없다", () => {
+    expect(html).not.toContain("<h2>기준선 대비</h2>");
+    expect(html).not.toContain("기준 대비");
+  });
+
+  it("기준선이 있으면 요약 수치와 절이 함께 붙는다", () => {
+    const out = summaryHtml(input(based));
+    expect(out).toContain("<h2>기준선 대비</h2>");
+    expect(out).toContain("기준 대비");
+    expect(out).toContain("계약 시점");
+  });
+
+  it("막 잡은 기준선은 달라진 것이 없다고 말한다", () => {
+    const out = summaryHtml(input(based));
+    expect(out).toContain("기준선과 달라진 활동이 없습니다");
+  });
+
+  it("움직인 줄만 싣는다 — 0일짜리 스물몇 줄이 밀린 줄을 덮으면 안 된다", () => {
+    const later = updateActivity(based, "B2", { duration: 25 });
+    const out = summaryHtml(input(later));
+    const section = out.slice(out.indexOf("<h2>기준선 대비</h2>"), out.indexOf("<h2>활동</h2>"));
+
+    expect(section).toContain("+10일");
+    expect(section).toContain("견적 요청·접수");
+    // 움직이지 않은 선행 활동은 표에 없다
+    expect(section).not.toContain("현장 현황 조사");
+    expect(section).not.toContain(">0일<");
+  });
+
+  it("추가·빠짐도 구분해 싣는다", () => {
+    const grown = addActivity(based, { phaseId: "P1", name: "감사 대응" }).doc;
+    const out = summaryHtml(input(removeActivity(grown, "C2")));
+    const section = out.slice(out.indexOf("<h2>기준선 대비</h2>"), out.indexOf("<h2>활동</h2>"));
+    expect(section).toContain("감사 대응");
+    expect(section).toContain("추가");
+    expect(section).toContain("부대공사 설계");
+    expect(section).toContain("빠짐");
+  });
+
+  it("기준선 이름에 든 마크업도 이스케이프한다", () => {
+    const nasty = setBaseline(EQUIPMENT_INTRO_DOC, { savedAt: TODAY, label: "<b>계약</b>" });
+    const out = summaryHtml(input(nasty));
+    expect(out).not.toContain("<b>계약</b>");
+    expect(out).toContain("&lt;b&gt;계약&lt;/b&gt;");
   });
 });

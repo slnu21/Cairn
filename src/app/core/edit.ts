@@ -1,5 +1,5 @@
 /**
- * 문서 편집 — 활동·연결·단계·템플릿 항목·프로젝트 머리.
+ * 문서 편집 — 활동·연결·단계·템플릿 항목·기준선·프로젝트 머리.
  *
  * `decisions.ts` 와 같은 규칙을 따른다: **전부 순수 함수**, 새 문서를 돌려주고 원본은
  * 건드리지 않는다. 화면이 스프레드로 문서를 주무르기 시작하면 규칙이 화면마다 갈라진다.
@@ -8,6 +8,7 @@
  * "해당없음에는 사유 필수" 같은 규칙이 두 곳에 생기면 안 되기 때문이다.
  */
 
+import { captureBaseline, type CaptureOptions } from "./baseline";
 import type { DurationBasis } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 import { DecisionError, nextActivityId } from "./decisions";
@@ -589,6 +590,41 @@ export function removeTemplateItem(doc: CairnDoc, id: string): CairnDoc {
       return next;
     }),
   };
+}
+
+// ── 기준선 ──────────────────────────────────────────────────────────────────
+//
+// 기준선은 얼려 두는 것이라 고치는 길이 없다. 다시 잡거나 지우거나, 이름만 바꾼다.
+
+/**
+ * 지금 계획을 기준선으로 잡는다. **이미 있으면 덮어쓴다** — 기준선이 여럿이면 "어느 것
+ * 대비 지연인가"를 매번 물어야 하고, 그건 이 앱이 하지 않기로 한 무게다. 화면에서 한 번 묻는다.
+ */
+export function setBaseline(doc: CairnDoc, options: CaptureOptions): CairnDoc {
+  if (!isPlainDate(options.savedAt)) {
+    throw new DecisionError(`기준일이 날짜가 아니다: ${options.savedAt}`);
+  }
+  if (doc.activities.every((a) => a.adoption === "na")) {
+    throw new DecisionError("일정에 들어간 활동이 없다 — 잡을 기준선이 없다");
+  }
+  return { ...doc, baseline: captureBaseline(doc, options) };
+}
+
+/** 이름만 고친다. 얼려 둔 입력은 건드리지 않는다. */
+export function renameBaseline(doc: CairnDoc, label: string): CairnDoc {
+  if (!doc.baseline) throw new DecisionError("기준선이 없다");
+  const trimmed = label.trim();
+  const baseline = { ...doc.baseline };
+  if (trimmed) baseline.label = trimmed;
+  else delete baseline.label;
+  return { ...doc, baseline };
+}
+
+export function clearBaseline(doc: CairnDoc): CairnDoc {
+  if (!doc.baseline) throw new DecisionError("기준선이 없다");
+  const next = { ...doc };
+  delete next.baseline;
+  return next;
 }
 
 // ── 프로젝트 머리 ────────────────────────────────────────────────────────────
