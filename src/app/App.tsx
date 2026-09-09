@@ -513,6 +513,7 @@ export function App() {
               onSelect={setSelectedId}
               showUndecided={showUndecided}
               criticalOnly={criticalOnly}
+              onChange={edit}
             />
             <Inspector
               doc={doc}

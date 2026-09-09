@@ -4,17 +4,19 @@
  * 가로축은 시간, 노드는 활동, 선은 선·후행. 연속성과 관계성을 한 화면에 담는 유일한 형태라
  * 이 배치를 골랐다(`docs/design/proposal.md`).
  *
- * 계산은 하지 않는다 — `schedule()` 결과를 읽어 그리기만 한다.
+ * 계산은 하지 않는다 — `schedule()` 결과를 읽어 그리기만 한다. 막대를 끌 때의 파급도
+ * `core/preview.previewMove` 가 계산하고, 여기서는 좌표 변환과 그리기만 한다.
  */
 
-import { useEffect, useMemo, useRef } from "react";
-import { formatShort, type PlainDate } from "../../core/date";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addDays, formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
-import type { ScheduleResult } from "../../core/schedule";
+import { describeMove, previewMove, type MovePreview } from "../../core/preview";
+import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
 import { ARROW_LENGTH, edgeRoute } from "./edgePath";
-import { layoutFlow, NODE_HEIGHT, ROW_HEIGHT, type NodeBox } from "./layout";
+import { layoutFlow, MIN_NODE_WIDTH, NODE_HEIGHT, ROW_HEIGHT, type NodeBox } from "./layout";
 import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
 import { clipText } from "./text";
 
@@ -27,6 +29,20 @@ export interface FlowMapProps {
   onSelect: (id: string | null) => void;
   showUndecided: boolean;
   criticalOnly: boolean;
+  /** 주지 않으면 읽기 전용이다 — 노드를 끌 수 없다. */
+  onChange?: (next: CairnDoc, mergeKey?: string) => void;
+}
+
+/** 이만큼 움직이기 전에는 끌기가 아니라 클릭으로 본다. */
+const DRAG_THRESHOLD_PX = 3;
+
+interface DragState {
+  id: string;
+  pointerId: number;
+  originClientX: number;
+  originStart: PlainDate;
+  dayDelta: number;
+  moved: boolean;
 }
 
 const NAME_SIZE = 12.2;
@@ -35,9 +51,10 @@ const META_SIZE = 10.6;
 const GATE_LANE = 46;
 
 export function FlowMap(props: FlowMapProps) {
-  const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly } = props;
+  const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly, onChange } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  const [drag, setDrag] = useState<DragState | null>(null);
 
   const view = useMemo(() => {
     const domain = padDomain(result.projectStart, result.projectFinish);
@@ -65,6 +82,80 @@ export function FlowMap(props: FlowMapProps) {
   }, [doc, result, pxPerDay, showUndecided, criticalOnly]);
 
   const { scale, layout, edges, critical, gates } = view;
+
+  // 후보 문서에 일정을 다시 돌린 결과. 끌린 날이 바뀔 때만 계산한다.
+  const preview: MovePreview | null = useMemo(() => {
+    if (!drag || !drag.moved) return null;
+    try {
+      return previewMove(doc, result, drag.id, addDays(drag.originStart, drag.dayDelta), { today });
+    } catch {
+      return null;
+    }
+  }, [drag, doc, result, today]);
+
+  /**
+   * 미리보기 중의 배치. **트랙(y)은 지금 것을 그대로 두고 x·폭만 후보 일정으로 바꾼다.**
+   * 배치를 통째로 다시 계산하면 노드가 줄을 갈아타며 튀어서, 무엇이 밀렸는지 보이지 않는다.
+   */
+  const shown = useMemo(() => {
+    if (!preview) return layout.nodes;
+    const next: Record<string, NodeBox> = {};
+    for (const [id, node] of Object.entries(layout.nodes)) {
+      const after = preview.nextResult.byId[id];
+      if (!after) {
+        next[id] = node;
+        continue;
+      }
+      next[id] = {
+        ...node,
+        x: scale.x(after.es),
+        w: Math.max(scale.span(after.es, after.ef), MIN_NODE_WIDTH),
+      };
+    }
+    return next;
+  }, [preview, layout.nodes, scale]);
+
+  useEffect(() => {
+    if (!drag) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrag(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [drag]);
+
+  const commitDrag = () => {
+    if (preview?.changed) onChange?.(preview.next);
+    setDrag(null);
+  };
+
+  const dragHandlers = (id: string, from: PlainDate) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!onChange || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      } catch {
+        /* 캡처는 편의지 필수가 아니다 — 던지면 화면이 백지가 된다 */
+      }
+      setDrag({ id, pointerId: e.pointerId, originClientX: e.clientX, originStart: from, dayDelta: 0, moved: false });
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!drag || drag.id !== id || drag.pointerId !== e.pointerId) return;
+      const dx = e.clientX - drag.originClientX;
+      if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+      const dayDelta = Math.round(dx / pxPerDay);
+      if (drag.moved && dayDelta === drag.dayDelta) return;
+      setDrag({ ...drag, dayDelta, moved: true });
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      if (!drag || drag.id !== id) return;
+      e.stopPropagation();
+      commitDrag();
+    },
+    onPointerCancel: () => setDrag(null),
+  });
 
   // 처음 한 번만 오늘 근처로 스크롤한다. 확대를 바꿀 때마다 튀면 성가시다.
   useEffect(() => {
@@ -99,6 +190,33 @@ export function FlowMap(props: FlowMapProps) {
         if (e.target === e.currentTarget) onSelect(null);
       }}
     >
+      {preview && (
+        <div
+          style={{
+            position: "sticky",
+            top: 6,
+            left: 6,
+            zIndex: 8,
+            width: "fit-content",
+            maxWidth: "calc(100% - 12px)",
+            margin: "6px 0 -34px 6px",
+            padding: "6px 11px",
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: 1.5,
+            background: preview.newlyOverdue.length > 0 ? "#FCF3F1" : T.surfaceAlt,
+            border: `1px solid ${preview.newlyOverdue.length > 0 ? "#E8C9C4" : T.rule}`,
+            color: preview.newlyOverdue.length > 0 ? T.critical : T.ink2,
+            boxShadow: "0 2px 6px rgba(17,26,35,0.10)",
+            pointerEvents: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeMove(preview)}
+          <span style={{ color: T.ink3 }}> · 놓으면 확정, Esc 취소</span>
+        </div>
+      )}
+
       <div style={{ display: "flex", minWidth: "min-content" }}>
         {/* 단계 거터 — 가로로 스크롤해도 남아 있어야 한다 */}
         <div
@@ -224,7 +342,7 @@ export function FlowMap(props: FlowMapProps) {
 
           {/* 게이트 레인 — 다이아몬드에서 아래로 안내선이 내려가 어느 활동을 가로지르는지 보인다 */}
           {gates.map((gate) => {
-            const s = result.byId[gate.activityId];
+            const s = preview?.nextResult.byId[gate.activityId] ?? result.byId[gate.activityId];
             const x = scale.x(s.ef);
             const color = gate.passable ? T.ok : T.critical;
             const name = activityById.get(gate.activityId)?.name ?? gate.activityId;
@@ -293,8 +411,8 @@ export function FlowMap(props: FlowMapProps) {
 
           {/* 연결선 */}
           {edges.map((link) => {
-            const from = layout.nodes[link.from];
-            const to = layout.nodes[link.to];
+            const from = shown[link.from];
+            const to = shown[link.to];
             const route = edgeRoute(from, to, ROW_HEIGHT);
             const isCritical = critical.has(link.from) && critical.has(link.to);
             const touched = selectedId === link.from || selectedId === link.to;
@@ -313,20 +431,31 @@ export function FlowMap(props: FlowMapProps) {
           })}
 
           {/* 노드 */}
-          {Object.values(layout.nodes).map((node) => (
-            <ActivityNode
-              key={node.id}
-              node={node}
-              doc={doc}
-              result={result}
-              color={phaseColor.get(node.phaseId) ?? T.ink3}
-              selected={node.id === selectedId}
-              opacity={nodeOpacity(node.id)}
-              critical={critical.has(node.id)}
-              onSelect={onSelect}
-              name={activityById.get(node.id)?.name ?? node.id}
-            />
-          ))}
+          {Object.values(shown).map((node) => {
+            const base = layout.nodes[node.id];
+            const after = preview?.nextResult.byId[node.id];
+            const moved = preview?.shifted.find((m) => m.activityId === node.id);
+            return (
+              <ActivityNode
+                key={node.id}
+                node={node}
+                origin={preview && (moved || node.id === preview.activityId) ? base : null}
+                doc={doc}
+                s={after ?? result.byId[node.id]}
+                color={phaseColor.get(node.phaseId) ?? T.ink3}
+                selected={node.id === selectedId}
+                opacity={nodeOpacity(node.id)}
+                critical={critical.has(node.id)}
+                dragging={drag?.moved === true && drag.id === node.id}
+                movedDays={moved?.days}
+                overdue={preview?.newlyOverdue.includes(node.id) ?? false}
+                draggable={Boolean(onChange)}
+                handlers={dragHandlers(node.id, result.byId[node.id].es)}
+                onSelect={(id) => { if (!drag?.moved) onSelect(id); }}
+                name={activityById.get(node.id)?.name ?? node.id}
+              />
+            );
+          })}
 
           {/* 오늘 */}
           <line
@@ -350,31 +479,62 @@ export function FlowMap(props: FlowMapProps) {
 
 interface NodeProps {
   node: NodeBox;
+  /** 미리보기 중 원래 자리. 어디서 얼마나 왔는지 점선으로 남긴다. */
+  origin: NodeBox | null;
   doc: CairnDoc;
-  result: ScheduleResult;
+  /** 그릴 일정. 미리보기 중이면 후보 일정이다. */
+  s: ActivitySchedule;
   color: string;
   name: string;
   selected: boolean;
   opacity: number;
   critical: boolean;
+  dragging: boolean;
+  movedDays?: number;
+  overdue: boolean;
+  draggable: boolean;
+  handlers: {
+    onPointerDown: (e: React.PointerEvent) => void;
+    onPointerMove: (e: React.PointerEvent) => void;
+    onPointerUp: (e: React.PointerEvent) => void;
+    onPointerCancel: () => void;
+  };
   onSelect: (id: string) => void;
 }
 
-function ActivityNode({ node, doc, result, color, name, selected, opacity, critical, onSelect }: NodeProps) {
+function ActivityNode({
+  node,
+  origin,
+  doc,
+  s,
+  color,
+  name,
+  selected,
+  opacity,
+  critical,
+  dragging,
+  movedDays,
+  overdue,
+  draggable,
+  handlers,
+  onSelect,
+}: NodeProps) {
   const activity = doc.activities.find((a) => a.id === node.id)!;
-  const s = result.byId[node.id];
   const undecided = activity.adoption === "undecided";
   const span = activity.kind === "milestone" ? formatShort(s.es) : `${formatShort(s.es)}–${formatShort(s.ef)}`;
   const meta = undecided
     ? "미결정"
-    : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
+    : movedDays !== undefined
+      ? `${span} · +${movedDays}일 밀림`
+      : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
 
   return (
     <g
       tabIndex={0}
       role="button"
       aria-label={`${name} ${undecided ? "미결정" : `${s.es}부터 ${s.ef}까지`}`}
-      style={{ cursor: "pointer", opacity }}
+      style={{ cursor: draggable ? (dragging ? "grabbing" : "grab") : "pointer", opacity, touchAction: "none" }}
+      {...handlers}
       onClick={() => onSelect(node.id)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -386,6 +546,21 @@ function ActivityNode({ node, doc, result, color, name, selected, opacity, criti
       <title>
         {name} · {undecided ? "미결정" : `${s.es} – ${s.ef}`}
       </title>
+
+      {/* 원래 자리 — 어디서 얼마나 왔는지 보여야 "얼마나 밀리나"를 눈으로 읽는다 */}
+      {origin && (
+        <rect
+          x={origin.x}
+          y={origin.y}
+          width={origin.w}
+          height={origin.h}
+          rx={5}
+          fill="none"
+          stroke={T.ghost}
+          strokeWidth={1}
+          strokeDasharray="4 3"
+        />
+      )}
 
       {/* 총여유 — 그만큼 늦어도 목표일이 유지되는 폭 */}
       {!undecided && s.totalFloat > 0 && (
@@ -407,8 +582,8 @@ function ActivityNode({ node, doc, result, color, name, selected, opacity, criti
         height={node.h}
         rx={5}
         fill={T.surface}
-        stroke={undecided ? T.critical : selected ? "#2B5FA8" : T.rule}
-        strokeWidth={selected ? 2 : 1}
+        stroke={overdue ? T.critical : undecided ? T.critical : dragging ? T.ink : selected ? "#2B5FA8" : T.rule}
+        strokeWidth={selected || dragging || overdue ? 2 : 1}
         strokeDasharray={undecided ? "4 3" : undefined}
       />
       {activity.status === "done" && (
@@ -444,7 +619,7 @@ function ActivityNode({ node, doc, result, color, name, selected, opacity, criti
         x={node.x + 11}
         y={node.y + 34}
         fontSize={META_SIZE}
-        fill={undecided ? T.critical : T.ink3}
+        fill={overdue ? T.critical : movedDays !== undefined ? T.warn : undecided ? T.critical : T.ink3}
       >
         {clipText(meta, node.w - 20, META_SIZE)}
       </text>
