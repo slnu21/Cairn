@@ -15,6 +15,8 @@ export interface FileLinksProps {
   /** 경로를 얻을 수 있는 환경인가(데스크톱만). 브라우저에서는 목록만 보인다. */
   canLink: boolean;
   onPick: () => void;
+  /** 열지 못한 파일. 옮겼거나 지운 경우라 **그 줄에서** 말해 준다. */
+  missingPath?: string | null;
   onOpen: (path: string) => void;
   onLabel: (path: string, label: string) => void;
   onRemove: (path: string) => void;
@@ -31,7 +33,13 @@ const iconButton: React.CSSProperties = {
   flex: "0 0 auto",
 };
 
-function Row({ file, onOpen, onLabel, onRemove }: { file: FileRef } & Omit<FileLinksProps, "files" | "canLink" | "onPick">) {
+function Row({
+  file,
+  missing,
+  onOpen,
+  onLabel,
+  onRemove,
+}: { file: FileRef; missing: boolean } & Omit<FileLinksProps, "files" | "canLink" | "onPick" | "missingPath">) {
   const [draft, setDraft] = useState<string | null>(null);
   const name = fileName(file.path);
   const commit = () => {
@@ -42,14 +50,15 @@ function Row({ file, onOpen, onLabel, onRemove }: { file: FileRef } & Omit<FileL
   };
 
   return (
-    <li style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", borderBottom: `1px solid ${T.ruleFaint}` }}>
-      <button
-        onClick={() => onOpen(file.path)}
-        title={`${file.path} — 눌러서 열기`}
-        style={{ ...iconButton, color: T.ink2, padding: 0 }}
-      >
-        ↗
-      </button>
+    <li style={{ padding: "3px 0", borderBottom: `1px solid ${T.ruleFaint}` }}>
+      <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button
+          onClick={() => onOpen(file.path)}
+          title={`${file.path} — 눌러서 열기`}
+          style={{ ...iconButton, color: missing ? T.critical : T.ink2, padding: 0 }}
+        >
+          ↗
+        </button>
       <input
         value={draft ?? file.label ?? name}
         placeholder={name}
@@ -72,19 +81,25 @@ function Row({ file, onOpen, onLabel, onRemove }: { file: FileRef } & Omit<FileL
           color: T.ink,
         }}
       />
-      <button onClick={() => onRemove(file.path)} title="링크 끊기 (파일은 지우지 않는다)" style={iconButton}>
-        ✕
-      </button>
+        <button onClick={() => onRemove(file.path)} title="링크 끊기 (파일은 지우지 않는다)" style={iconButton}>
+          ✕
+        </button>
+      </span>
+      {missing && (
+        <p style={{ margin: "2px 0 3px 22px", fontSize: 11.5, color: T.critical }}>
+          찾을 수 없습니다 — 옮겼거나 지운 것 같습니다. 링크를 끊고 다시 걸어 주세요.
+        </p>
+      )}
     </li>
   );
 }
 
-export function FileLinks({ files, canLink, onPick, ...rowProps }: FileLinksProps) {
+export function FileLinks({ files, canLink, onPick, missingPath, ...rowProps }: FileLinksProps) {
   return (
     <>
       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {files.map((file) => (
-          <Row key={file.path} file={file} {...rowProps} />
+          <Row key={file.path} file={file} missing={file.path === missingPath} {...rowProps} />
         ))}
       </ul>
       {canLink ? (
