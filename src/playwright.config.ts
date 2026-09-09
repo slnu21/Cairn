@@ -11,6 +11,12 @@
 
 import { defineConfig, devices } from "@playwright/test";
 
+// 포트를 env 로 뺀 이유: 워크트리에서 e2e 를 돌릴 때 **다른 트리가 띄워 둔 1420 서버를
+// 그대로 재사용해 옛 코드를 시험하고 통과**한다. 통과한 초록불이 거짓이 되는 것이라
+// 실패보다 나쁘다. 자기 트리의 서버로 돌리려면 `CAIRN_E2E_PORT=1430 npm run e2e`.
+const PORT = Number(process.env.CAIRN_E2E_PORT ?? 1420);
+const BASE_URL = `http://localhost:${PORT}`;
+
 export default defineConfig({
   testDir: "./e2e",
   // 화면을 실제로 그리고 확인하는 테스트라 순차로 돈다. 30개 규모에서 병렬 이득이 없다.
@@ -23,7 +29,7 @@ export default defineConfig({
     {
       name: "browser",
       testMatch: /browser\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:1420" },
+      use: { ...devices["Desktop Chrome"], baseURL: BASE_URL },
     },
     {
       name: "desktop",
@@ -31,8 +37,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:1420",
+    command: `npm run dev -- --port ${PORT} --strictPort`,
+    url: BASE_URL,
     // 개발 중에 이미 띄워 놓은 서버가 있으면 그걸 쓴다.
     reuseExistingServer: true,
     timeout: 60_000,

@@ -1,5 +1,5 @@
 /**
- * 문서 편집 — 활동·연결·단계·프로젝트 머리.
+ * 문서 편집 — 활동·연결·단계·템플릿 항목·프로젝트 머리.
  *
  * `decisions.ts` 와 같은 규칙을 따른다: **전부 순수 함수**, 새 문서를 돌려주고 원본은
  * 건드리지 않는다. 화면이 스프레드로 문서를 주무르기 시작하면 규칙이 화면마다 갈라진다.
@@ -22,6 +22,8 @@ import type {
   Phase,
   ProjectHead,
   StartConstraint,
+  TemplateItem,
+  TemplateRequirement,
 } from "./doc";
 import { isAbsolutePath } from "./files";
 import { findCycles } from "./schedule";
@@ -434,6 +436,159 @@ export function removePhase(doc: CairnDoc, id: string): CairnDoc {
     throw new DecisionError(`이 단계에 템플릿 항목이 ${items}건 남아 있다`);
   }
   return { ...doc, phases: doc.phases.filter((p) => p.id !== id) };
+}
+
+// ── 템플릿 항목 ──────────────────────────────────────────────────────────────
+//
+// 커버리지 판정의 **기준 자체**를 고치는 자리다. `doc.template` 을 바꾸는 곳은 여기뿐이다.
+//
+// 항목을 더해도 활동은 만들지 않는다. 새 항목은 `미결정`으로 남고, 채택할 때
+// `decisions.instantiateTemplateItem` 이 비로소 활동을 만든다 — 더하자마자 활동까지
+// 만들어 두면 "결정했다"는 기록이 거짓이 된다.
+//
+// **한 단계 안에서 이름은 곧 그 항목이다.** 점검 표는 단계로 묶어 이름만 보여주므로
+// 같은 단계에 같은 이름이 둘이면 사람이 둘을 구별할 수 없다. id 로는 갈리지만
+// 화면에서 갈리지 않으면 없는 것과 같다.
+
+export interface NewTemplateItemInput {
+  phaseId: string;
+  name: string;
+  /** 기본 `recommended`. */
+  requirement?: TemplateRequirement;
+}
+
+function nextTemplateItemId(doc: CairnDoc): string {
+  const used = new Set(doc.template.map((t) => t.id));
+  for (let n = 1; n < 10_000; n++) {
+    const candidate = `item${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  throw new DecisionError("템플릿 항목 id 를 만들지 못했다");
+}
+
+export function addTemplateItem(
+  doc: CairnDoc,
+  input: NewTemplateItemInput,
+): { doc: CairnDoc; id: string } {
+  if (!doc.phases.some((p) => p.id === input.phaseId)) {
+    throw new DecisionError(`단계를 찾을 수 없다: ${input.phaseId}`);
+  }
+  const name = input.name.trim();
+  if (!name) throw new DecisionError("템플릿 항목 이름이 비어 있다");
+  if (doc.template.some((t) => t.phaseId === input.phaseId && t.name === name)) {
+    throw new DecisionError(`이 단계에 같은 이름의 항목이 이미 있다: ${name}`);
+  }
+
+  const item: TemplateItem = {
+    id: nextTemplateItemId(doc),
+    phaseId: input.phaseId,
+    name,
+    requirement: input.requirement ?? "recommended",
+  };
+  return { doc: { ...doc, template: [...doc.template, item] }, id: item.id };
+}
+
+/**
+ * 항목을 고친다.
+ *
+ * 이름을 바꾸면 이 항목에서 나온 활동의 이름도 따라간다 — **활동 이름을 따로 고쳐 두지
+ * 않았을 때만.** 점검 표는 항목 이름을, 흐름 지도는 활동 이름을 보여주므로 둘이 말없이
+ * 갈라지면 같은 것을 두 이름으로 부르게 된다. 사람이 손댄 이름은 건드리지 않는다.
+ *
+ * 단계를 옮기면 활동도 함께 옮긴다. 단계는 이름표가 아니라 구조다 — 점검 표에서는 옮겨
+ * 갔는데 흐름 지도에서는 제자리에 있으면 어느 쪽이 맞는지 알 수 없다.
+ *
+ * `requirement` 는 이미 내린 결정을 되돌리지 않는다. 권장을 필수로 올렸다고 해당없음이
+ * 채택으로 바뀌면 결정 기록이 거짓이 된다.
+ */
+export function updateTemplateItem(
+  doc: CairnDoc,
+  id: string,
+  patch: Partial<Pick<TemplateItem, "name" | "phaseId" | "requirement">>,
+): CairnDoc {
+  const item = doc.template.find((t) => t.id === id);
+  if (!item) throw new DecisionError(`템플릿 항목을 찾을 수 없다: ${id}`);
+
+  const renamed = patch.name?.trim();
+  if (patch.name !== undefined && !renamed) {
+    throw new DecisionError("템플릿 항목 이름은 비울 수 없다");
+  }
+  if (patch.phaseId !== undefined && !doc.phases.some((p) => p.id === patch.phaseId)) {
+    throw new DecisionError(`단계를 찾을 수 없다: ${patch.phaseId}`);
+  }
+
+  const name = renamed ?? item.name;
+  const phaseId = patch.phaseId ?? item.phaseId;
+  if (
+    (name !== item.name || phaseId !== item.phaseId) &&
+    doc.template.some((t) => t.id !== id && t.phaseId === phaseId && t.name === name)
+  ) {
+    throw new DecisionError(`이 단계에 같은 이름의 항목이 이미 있다: ${name}`);
+  }
+
+  const template = doc.template.map((t) =>
+    t.id === id
+      ? { ...t, name, phaseId, requirement: patch.requirement ?? t.requirement }
+      : t,
+  );
+
+  const activities = doc.activities.map((a) => {
+    if (a.templateItemId !== id) return a;
+    const next: Activity = { ...a, phaseId };
+    if (a.name === item.name) next.name = name;
+    return next;
+  });
+
+  return { ...doc, template, activities };
+}
+
+export interface TemplateItemRemoval {
+  /** 이 항목에서 나온 활동. 없으면 `undefined`. */
+  activityId?: string;
+  /** 그 활동이 항목과 함께 사라지는가. */
+  removesActivity: boolean;
+}
+
+/**
+ * 항목을 지우면 무슨 일이 벌어지는지 미리 알려 준다. 화면은 묻기 전에 이것을 읽는다 —
+ * 규칙을 view 에 옮겨 적으면 언젠가 둘이 갈라진다.
+ */
+export function templateItemRemoval(doc: CairnDoc, id: string): TemplateItemRemoval {
+  const activity = doc.activities.find((a) => a.templateItemId === id);
+  if (!activity) return { removesActivity: false };
+  return { activityId: activity.id, removesActivity: activity.adoption === "na" };
+}
+
+/**
+ * 템플릿 항목을 지운다 — 커버리지 기준에서 뺀다.
+ *
+ * 이 항목에서 나온 활동은 **프로젝트 고유 활동으로 남는다**(`templateItemId` 만 떨어진다).
+ * 거기 들어간 날짜·산출물·파일을 항목 하나 지우는 김에 잃을 이유가 없다. 남은 활동은
+ * 직접 추가한 활동과 같아지므로 채택으로 둔다 — 결정할 기준이 이제 없기 때문이다.
+ *
+ * 예외 하나: **해당없음으로 접어 둔 활동은 함께 사라진다.** 그것은 일이 아니라 "이 항목은
+ * 우리에게 해당없다"는 사유를 적어 둔 자리였고, 항목이 사라지면 가리킬 것이 없다.
+ */
+export function removeTemplateItem(doc: CairnDoc, id: string): CairnDoc {
+  if (!doc.template.some((t) => t.id === id)) {
+    throw new DecisionError(`템플릿 항목을 찾을 수 없다: ${id}`);
+  }
+  const template = doc.template.filter((t) => t.id !== id);
+  const removal = templateItemRemoval(doc, id);
+  if (removal.removesActivity) {
+    return removeActivity({ ...doc, template }, removal.activityId!);
+  }
+  return {
+    ...doc,
+    template,
+    activities: doc.activities.map((a) => {
+      if (a.templateItemId !== id) return a;
+      const next: Activity = { ...a, adoption: "adopted" };
+      delete next.templateItemId;
+      delete next.naReason;
+      return next;
+    }),
+  };
 }
 
 // ── 프로젝트 머리 ────────────────────────────────────────────────────────────

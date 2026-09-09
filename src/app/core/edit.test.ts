@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { coverage } from "./coverage";
 import { DecisionError } from "./decisions";
 import { validate } from "./doc";
 import {
@@ -7,19 +8,23 @@ import {
   addFileRef,
   addLink,
   addPhase,
+  addTemplateItem,
   movePhase,
   removeActivity,
   removeDeliverable,
   removeFileRef,
   removeLink,
   removePhase,
+  removeTemplateItem,
   setActivityKind,
+  templateItemRemoval,
   updateActivity,
   updateDeliverable,
   updateFileRef,
   updateLink,
   updatePhase,
   updateProject,
+  updateTemplateItem,
 } from "./edit";
 import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
@@ -400,5 +405,163 @@ describe("파일 링크", () => {
   it("원본을 건드리지 않는다", () => {
     addFileRef(doc, "B2", path);
     expect(doc.activities.find((a) => a.id === "B2")!.files).toBeUndefined();
+  });
+});
+
+// ── 템플릿 항목 ──────────────────────────────────────────────────────────────
+//
+// 커버리지 판정의 기준 자체를 고치는 자리라, 여기서 어긋나면 "빠진 것을 도구가 안다"는
+// 이 앱의 주장이 통째로 흔들린다.
+
+describe("템플릿 항목 추가", () => {
+  it("더해도 활동은 만들지 않는다 — 새 항목은 미결정으로 남는다", () => {
+    const { doc: next, id } = addTemplateItem(doc, { phaseId: "P1", name: "보전 교육 계획" });
+    expect(next.template).toHaveLength(doc.template.length + 1);
+    expect(next.activities).toHaveLength(doc.activities.length);
+
+    const row = coverage(next).rows.find((r) => r.templateItemId === id)!;
+    expect(row.state).toBe("undecided");
+    expect(row.instantiated).toBe(false);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("구분을 주지 않으면 권장이다", () => {
+    const { doc: next, id } = addTemplateItem(doc, { phaseId: "P1", name: "보전 교육 계획" });
+    expect(next.template.find((t) => t.id === id)!.requirement).toBe("recommended");
+  });
+
+  it("id 가 겹치지 않는다", () => {
+    let current = doc;
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = addTemplateItem(current, { phaseId: "P1", name: `항목 ${i}` });
+      current = r.doc;
+      ids.push(r.id);
+    }
+    expect(new Set(ids).size).toBe(5);
+    expect(() => validate(current)).not.toThrow();
+  });
+
+  it("이름이 비었거나 단계가 없으면 거절한다", () => {
+    expect(() => addTemplateItem(doc, { phaseId: "P1", name: "  " })).toThrow(DecisionError);
+    expect(() => addTemplateItem(doc, { phaseId: "없음", name: "x" })).toThrow(/단계/);
+  });
+
+  it("같은 단계에 같은 이름은 거절한다 — 점검 표에서 둘을 구별할 수 없다", () => {
+    expect(() => addTemplateItem(doc, { phaseId: "P1", name: "사양서 작성" })).toThrow(/이미 있다/);
+  });
+
+  it("단계가 다르면 같은 이름을 허용한다", () => {
+    const { doc: next } = addTemplateItem(doc, { phaseId: "P2", name: "사양서 작성" });
+    expect(next.template.filter((t) => t.name === "사양서 작성")).toHaveLength(2);
+    expect(() => validate(next)).not.toThrow();
+  });
+});
+
+describe("템플릿 항목 수정", () => {
+  it("이름을 바꾸면 항목에서 나온 활동도 따라간다", () => {
+    const next = updateTemplateItem(doc, "spec", { name: "사양서 확정" });
+    expect(next.template.find((t) => t.id === "spec")!.name).toBe("사양서 확정");
+    expect(next.activities.find((a) => a.id === "A5")!.name).toBe("사양서 확정");
+  });
+
+  it("활동 이름을 따로 고쳐 뒀으면 건드리지 않는다", () => {
+    const renamed = updateActivity(doc, "A5", { name: "사양서 작성 v2" });
+    const next = updateTemplateItem(renamed, "spec", { name: "사양서 확정" });
+    expect(next.activities.find((a) => a.id === "A5")!.name).toBe("사양서 작성 v2");
+  });
+
+  it("단계를 옮기면 활동도 함께 옮긴다 — 점검과 흐름이 갈라지지 않게", () => {
+    const next = updateTemplateItem(doc, "spec", { phaseId: "P2" });
+    expect(next.template.find((t) => t.id === "spec")!.phaseId).toBe("P2");
+    expect(next.activities.find((a) => a.id === "A5")!.phaseId).toBe("P2");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("구분을 바꿔도 이미 내린 결정은 그대로다", () => {
+    const before = doc.activities.find((a) => a.id === "N1")!;
+    const next = updateTemplateItem(doc, "feasibility", { requirement: "required" });
+    const after = next.activities.find((a) => a.id === "N1")!;
+    expect(next.template.find((t) => t.id === "feasibility")!.requirement).toBe("required");
+    expect(after.adoption).toBe("na");
+    expect(after.naReason).toBe(before.naReason);
+  });
+
+  it("빈 이름·없는 단계·없는 항목은 거절한다", () => {
+    expect(() => updateTemplateItem(doc, "spec", { name: " " })).toThrow(/비울 수 없다/);
+    expect(() => updateTemplateItem(doc, "spec", { phaseId: "없음" })).toThrow(/단계/);
+    expect(() => updateTemplateItem(doc, "없음", { name: "x" })).toThrow(/템플릿 항목/);
+  });
+
+  it("옮겨 간 단계에 같은 이름이 있으면 거절한다", () => {
+    const { doc: crowded } = addTemplateItem(doc, { phaseId: "P2", name: "사양서 작성" });
+    expect(() => updateTemplateItem(crowded, "spec", { phaseId: "P2" })).toThrow(/이미 있다/);
+  });
+
+  it("원본을 건드리지 않는다", () => {
+    const before = doc.activities.find((a) => a.id === "A5")!.name;
+    updateTemplateItem(doc, "spec", { name: "사양서 확정" });
+    expect(doc.activities.find((a) => a.id === "A5")!.name).toBe(before);
+  });
+});
+
+describe("템플릿 항목 삭제", () => {
+  it("활동이 없는 항목은 그냥 사라진다", () => {
+    const { doc: added, id } = addTemplateItem(doc, { phaseId: "P1", name: "보전 교육 계획" });
+    expect(templateItemRemoval(added, id)).toEqual({ removesActivity: false });
+
+    const next = removeTemplateItem(added, id);
+    expect(next.template).toHaveLength(doc.template.length);
+    expect(next.activities).toHaveLength(doc.activities.length);
+  });
+
+  it("채택된 활동은 프로젝트 고유 활동으로 남는다 — 연결도 게이트도 그대로", () => {
+    const links = doc.links.filter((l) => l.from === "A5" || l.to === "A5").length;
+    expect(links).toBeGreaterThan(0);
+
+    expect(templateItemRemoval(doc, "spec")).toEqual({ activityId: "A5", removesActivity: false });
+    const next = removeTemplateItem(doc, "spec");
+
+    const kept = next.activities.find((a) => a.id === "A5")!;
+    expect(kept.templateItemId).toBeUndefined();
+    expect(kept.adoption).toBe("adopted");
+    expect(next.gates.some((g) => g.activityId === "A5")).toBe(true);
+    expect(next.links.filter((l) => l.from === "A5" || l.to === "A5")).toHaveLength(links);
+    expect(coverage(next).extraActivityIds).toContain("A5");
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("미결정이던 활동은 남으면서 채택이 된다 — 결정할 기준이 이제 없다", () => {
+    expect(doc.activities.find((a) => a.id === "X2")!.adoption).toBe("undecided");
+    const next = removeTemplateItem(doc, "spares");
+    const kept = next.activities.find((a) => a.id === "X2")!;
+    expect(kept.adoption).toBe("adopted");
+    expect(kept.templateItemId).toBeUndefined();
+    expect(coverage(next).undecided).toBe(coverage(doc).undecided - 1);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("해당없음으로 접어 둔 활동은 함께 사라진다 — 가리킬 항목이 없어졌다", () => {
+    expect(templateItemRemoval(doc, "feasibility")).toEqual({
+      activityId: "N1",
+      removesActivity: true,
+    });
+
+    const next = removeTemplateItem(doc, "feasibility");
+    expect(next.activities.some((a) => a.id === "N1")).toBe(false);
+    expect(next.links.some((l) => l.from === "N1" || l.to === "N1")).toBe(false);
+    expect(next.template.some((t) => t.id === "feasibility")).toBe(false);
+    expect(() => validate(next)).not.toThrow();
+  });
+
+  it("없는 항목은 거절한다", () => {
+    expect(() => removeTemplateItem(doc, "없음")).toThrow(DecisionError);
+  });
+
+  it("원본을 건드리지 않는다", () => {
+    const before = doc.template.length;
+    removeTemplateItem(doc, "spec");
+    expect(doc.template).toHaveLength(before);
+    expect(doc.activities.find((a) => a.id === "A5")!.templateItemId).toBe("spec");
   });
 });

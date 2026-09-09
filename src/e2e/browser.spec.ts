@@ -134,3 +134,43 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
   await expect(alert).toBeInViewport();
   await expect(page.getByText(/찾을 수 없습니다/)).toBeVisible();
 });
+
+/**
+ * 기준을 고치는 길은 결정하는 길과 따로 있어야 한다. 단위 테스트는 `core/edit` 가 옳게
+ * 고친다는 것까지만 말해 준다 — **그 손잡이가 기본으로 숨어 있는가**는 화면에서만 보인다.
+ */
+test("템플릿 항목을 더하고 지운다 — 편집은 한 번 눌러야 열린다", async ({ page }) => {
+  await page.getByRole("tab", { name: /점검/ }).click();
+
+  const count = async () => {
+    const text = await page.getByText(/\d+개 항목/).innerText();
+    return Number(text.match(/(\d+)개 항목/)![1]);
+  };
+  const before = await count();
+
+  // 기본은 결정만 — 항목을 지우는 길이 접는 길보다 쉬우면 안 된다
+  await expect(page.getByRole("button", { name: "+ 항목 추가" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "항목 편집" }).click();
+  await expect(page.getByText(/지금 고치는 것은/)).toBeVisible();
+
+  await page.getByRole("button", { name: "+ 항목 추가" }).first().click();
+  await page.getByPlaceholder("이 종류의 프로젝트에서 챙겨야 할 것").fill("보전 교육 계획");
+  await page.getByRole("button", { name: "추가", exact: true }).click();
+  expect(await count()).toBe(before + 1);
+
+  // 더하자마자 채택이 아니다 — 새 항목은 결정되지 않은 채로 남는다
+  const remove = page.getByRole("button", { name: "'보전 교육 계획' 템플릿 항목 삭제" });
+  await expect(remove).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ has: remove }).getByText("프로젝트에 없음"),
+  ).toBeVisible();
+
+  // 지우기 전에 무엇이 사라지는지 먼저 말한다
+  await remove.click();
+  await expect(page.getByText("이 항목을 점검 기준에서 뺍니다.")).toBeVisible();
+  await page.getByRole("button", { name: "지웁니다" }).click();
+
+  await expect(remove).toHaveCount(0);
+  expect(await count()).toBe(before);
+});
