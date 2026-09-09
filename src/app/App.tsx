@@ -12,6 +12,14 @@ import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
 import { addActivity } from "./core/edit";
+import {
+  canRedo,
+  canUndo,
+  initHistory,
+  pushHistory,
+  redo as redoHistory,
+  undo as undoHistory,
+} from "./core/history";
 import { schedule } from "./core/schedule";
 import { toProjectTemplate, type ProjectTemplate } from "./core/template";
 import {
@@ -49,6 +57,12 @@ const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = [
   { id: "table", ko: "표", en: "Table" },
 ];
 
+const disabledButton: React.CSSProperties = {
+  color: T.ink3,
+  background: T.surfaceAlt,
+  cursor: "default",
+};
+
 const button: React.CSSProperties = {
   border: `1px solid ${T.rule}`,
   borderRadius: 5,
@@ -61,7 +75,10 @@ const button: React.CSSProperties = {
 
 export function App() {
   const adapter = useMemo(() => fileAdapter(), []);
-  const [doc, setDoc] = useState<CairnDoc>(EQUIPMENT_INTRO_DOC);
+  // 문서는 이력을 통해서만 바뀐다. `setDoc` 을 직접 부르는 곳이 생기면 그 편집만
+  // 되돌릴 수 없게 되므로, 상태에는 이력만 두고 `doc` 은 거기서 읽는다.
+  const [history, setHistory] = useState(() => initHistory(EQUIPMENT_INTRO_DOC));
+  const doc = history.present;
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState("예시 프로젝트 (저장 안 됨)");
   const [dirty, setDirty] = useState(false);
@@ -100,7 +117,7 @@ export function App() {
   const load = useCallback(
     (text: string, filePath: string, fileName: string) => {
       const parsed = parseDoc(text);
-      setDoc(parsed);
+      setHistory(initHistory(parsed));
       setPath(filePath);
       setName(fileName);
       setDirty(false);
@@ -176,12 +193,12 @@ export function App() {
   // 그대로 넘기면 스케줄러가 던지고 화면이 죽는다. 완성된 날짜만 받는다.
   const setStart = (start: string) => {
     if (!isPlainDate(start)) return;
-    setDoc({ ...doc, project: { ...doc.project, anchor: { ...doc.project.anchor, start } } });
+    edit({ ...doc, project: { ...doc.project, anchor: { ...doc.project.anchor, start } } }, "project:start");
     setDirty(true);
   };
 
   const reset = () => {
-    setDoc(EQUIPMENT_INTRO_DOC);
+    setHistory(initHistory(EQUIPMENT_INTRO_DOC));
     setPath(null);
     setName("예시 프로젝트 (저장 안 됨)");
     setDirty(false);
@@ -189,13 +206,32 @@ export function App() {
     setNote(null);
   };
 
-  const edit = (next: CairnDoc) => {
-    setDoc(next);
+  /**
+   * 문서 변경의 유일한 입구. `mergeKey` 를 주면 같은 칸을 이어 고치는 동안
+   * 한 걸음으로 합친다 — 안 그러면 되돌리기가 글자 단위로 움직인다.
+   */
+  const edit = (next: CairnDoc, mergeKey?: string) => {
+    setHistory((h) => pushHistory(h, next, { key: mergeKey, at: Date.now() }));
     setDirty(true);
   };
 
+  // 되돌릴 것이 없으면 아무 일도 하지 않는다 — 빈 이력에서 Ctrl+Z 를 눌렀다고
+  // 방금 연 파일이 "저장 안 됨"이 되면 자동저장이 헛돈다.
+  const undo = useCallback(() => {
+    if (!canUndo(history)) return;
+    setHistory(undoHistory(history));
+    setDirty(true);
+  }, [history]);
+
+  const redo = useCallback(() => {
+    if (!canRedo(history)) return;
+    setHistory(redoHistory(history));
+    setDirty(true);
+  }, [history]);
+
   const createProject = (next: CairnDoc) => {
-    setDoc(next);
+    // 새 프로젝트는 이력을 새로 시작한다 — 되돌려서 남의 프로젝트로 돌아가면 안 된다.
+    setHistory(initHistory(next));
     setPath(null);
     setName(`${next.project.name} (저장 안 됨)`);
     setDirty(true);
@@ -264,10 +300,21 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setSelectedId(null);
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      // 입력칸 안에서도 문서 되돌리기로 잡는다. 값이 문서에서 오는 제어 컴포넌트라
+      // 브라우저의 텍스트 되돌리기는 어차피 아무것도 되돌리지 못한다.
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        redo();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [undo, redo]);
 
   const lateCount = result.alerts.filter((a) => a.kind === "late").length;
 
@@ -286,6 +333,22 @@ export function App() {
             {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
           </span>
           <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+            <button
+              onClick={undo}
+              disabled={!canUndo(history)}
+              title="되돌리기 (Ctrl+Z)"
+              style={{ ...button, ...(canUndo(history) ? {} : disabledButton) }}
+            >
+              ↶ 되돌리기
+            </button>
+            <button
+              onClick={redo}
+              disabled={!canRedo(history)}
+              title="다시 실행 (Ctrl+Shift+Z)"
+              style={{ ...button, ...(canRedo(history) ? {} : disabledButton) }}
+            >
+              ↷ 다시
+            </button>
             <button
               style={{ ...button, borderColor: "#2B5FA8", color: "#2B5FA8", fontWeight: 600 }}
               onClick={() => setShowNewProject(true)}

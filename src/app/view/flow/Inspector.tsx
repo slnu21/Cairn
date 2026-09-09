@@ -40,7 +40,11 @@ export interface InspectorProps {
   result: ScheduleResult;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onChange: (next: CairnDoc) => void;
+  /**
+   * `mergeKey` 를 주면 같은 칸을 이어 고치는 동안 되돌리기 한 걸음으로 합쳐진다.
+   * 텍스트 칸처럼 글자마다 불리는 곳에만 준다.
+   */
+  onChange: (next: CairnDoc, mergeKey?: string) => void;
   /** 파일 접근은 전부 `io/FileAdapter` 를 지난다 — 화면은 콜백만 받는다. */
   canLinkFiles: boolean;
   onPickFilePath: () => Promise<string | null>;
@@ -124,9 +128,9 @@ export function Inspector({
   const activity = selectedId ? doc.activities.find((a) => a.id === selectedId) : undefined;
   const s = selectedId ? result.byId[selectedId] : undefined;
 
-  const apply = (fn: () => CairnDoc) => {
+  const apply = (fn: () => CairnDoc, mergeKey?: string) => {
     try {
-      onChange(fn());
+      onChange(fn(), mergeKey);
       setError(null);
       setAdding(null);
       setNaFor(null);
@@ -197,7 +201,7 @@ export function Inspector({
             <input
               type="number"
               value={l.lag}
-              onChange={(e) => apply(() => updateLink(doc, l.id, { lag: Number(e.target.value) }))}
+              onChange={(e) => apply(() => updateLink(doc, l.id, { lag: Number(e.target.value) }), `lag:${l.id}`)}
               style={{ ...input, width: 46, padding: "3px 4px", fontSize: 11 }}
               title="간격(근무일)"
             />
@@ -234,7 +238,7 @@ export function Inspector({
     <aside style={shell}>
       <input
         value={activity.name}
-        onChange={(e) => apply(() => updateActivity(doc, activity.id, { name: e.target.value }))}
+        onChange={(e) => apply(() => updateActivity(doc, activity.id, { name: e.target.value }), `name:${activity.id}`)}
         style={{ ...input, fontSize: 15, fontWeight: 600, padding: "5px 8px", marginBottom: 4, letterSpacing: "-0.015em" }}
       />
       <div style={{ fontSize: 11.5, color: T.ink3, marginBottom: 12, display: "flex", gap: 8 }}>
@@ -313,7 +317,7 @@ export function Inspector({
               min={0}
               value={activity.duration}
               disabled={milestone}
-              onChange={(e) => apply(() => updateActivity(doc, activity.id, { duration: Number(e.target.value) }))}
+              onChange={(e) => apply(() => updateActivity(doc, activity.id, { duration: Number(e.target.value) }), `duration:${activity.id}`)}
               style={{ ...input, width: 64, ...(milestone ? { background: T.surfaceAlt, color: T.ink3 } : {}) }}
               title={milestone ? "마일스톤은 기간이 0이다" : undefined}
             />
@@ -350,7 +354,7 @@ export function Inspector({
           <input
             value={activity.owner ?? ""}
             placeholder="사내 담당"
-            onChange={(e) => apply(() => updateActivity(doc, activity.id, { owner: e.target.value }))}
+            onChange={(e) => apply(() => updateActivity(doc, activity.id, { owner: e.target.value }), `owner:${activity.id}`)}
             style={input}
           />
         </Field>
@@ -359,7 +363,7 @@ export function Inspector({
           <input
             value={activity.party ?? ""}
             placeholder="외부 수행 주체"
-            onChange={(e) => apply(() => updateActivity(doc, activity.id, { party: e.target.value }))}
+            onChange={(e) => apply(() => updateActivity(doc, activity.id, { party: e.target.value }), `party:${activity.id}`)}
             style={input}
           />
         </Field>
@@ -525,7 +529,7 @@ export function Inspector({
         value={activity.notes ?? ""}
         placeholder="확인할 것, 주의할 것"
         rows={3}
-        onChange={(e) => apply(() => updateActivity(doc, activity.id, { notes: e.target.value }))}
+        onChange={(e) => apply(() => updateActivity(doc, activity.id, { notes: e.target.value }), `notes:${activity.id}`)}
         style={{ ...input, resize: "vertical", lineHeight: 1.5 }}
       />
     </aside>
