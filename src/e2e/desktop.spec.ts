@@ -1,0 +1,107 @@
+/**
+ * 데스크톱 e2e. **브라우저가 탈 수 없는 경로만** 본다 — Tauri 커맨드 경계.
+ *
+ * WebView2 는 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 로 원격 디버깅 포트를 열 수 있다.
+ * 그래서 Playwright 가 CDP 로 붙는다 — Tauri 쪽에 의존성이 늘지 않는다.
+ *
+ * 화면 동작(오류가 보이는지 등)은 `browser.spec.ts` 가 맡는다. 여기서 또 하면 두 벌이 된다.
+ *
+ * **자동화하지 못하는 것 두 가지** — 둘 다 OS 로 넘어가는 일이라 원리상 붙을 자리가 없다.
+ * 1. 파일 대화상자(`pickAnyFile`) — 네이티브 창이라 CDP 가 닿지 않는다
+ * 2. "기본 프로그램으로 실제로 뜬다" — `explorer.exe` 에 넘긴 뒤는 OS 의 일이고,
+ *    테스트가 남의 화면에 창을 띄우게 두는 것도 곤란하다
+ * 그래서 여기서는 **거절 계약**(없는 경로)만 자동으로 못 박는다. 실제로 열리는지는
+ * 릴리스 전 수동 확인 항목이다.
+ */
+
+import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CDP_PORT = 9333;
+
+/** target 디렉터리는 머신마다 다르다(D: 로 뺀다 — docs/pitfalls.md). pack-zip.ps1 과 같은 규칙. */
+function findExe(): string | null {
+  if (process.env.CAIRN_EXE) return existsSync(process.env.CAIRN_EXE) ? process.env.CAIRN_EXE : null;
+  const root = resolve(HERE, "..");
+  const config = join(root, "src-tauri", ".cargo", "config.toml");
+  let targetDir = join(root, "src-tauri", "target");
+  if (existsSync(config)) {
+    const m = /^\s*target-dir\s*=\s*"(.+)"/m.exec(readFileSync(config, "utf8"));
+    if (m) targetDir = m[1];
+  }
+  const exe = join(targetDir, "release", "Cairn.exe");
+  return existsSync(exe) ? exe : null;
+}
+
+const EXE = findExe();
+
+test.describe("데스크톱 (Tauri 경계)", () => {
+  test.skip(
+    EXE === null,
+    "빌드된 Cairn.exe 가 없다 — `npm run tauri build` 뒤에 다시 돌릴 것",
+  );
+
+  let app: ChildProcess;
+  let browser: Browser;
+  let page: Page;
+
+  test.beforeAll(async () => {
+    app = spawn(EXE!, [], {
+      env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}` },
+      stdio: "ignore",
+    });
+
+    // WebView2 가 포트를 열 때까지 기다린다. 붙지 못하면 그대로 실패해야 한다.
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      try {
+        browser = await chromium.connectOverCDP(`http://localhost:${CDP_PORT}`);
+        break;
+      } catch (e) {
+        if (Date.now() > deadline) throw e;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    page = browser.contexts()[0].pages()[0];
+    await page.waitForLoadState("domcontentloaded");
+  });
+
+  test.afterAll(async () => {
+    await browser?.close();
+    app?.kill();
+  });
+
+  test("앱이 뜨고 Tauri 런타임 위에서 돈다", async () => {
+    await expect(page.getByRole("tab", { name: /흐름/ })).toBeVisible();
+    // 브라우저 모드와 데스크톱 모드를 가르는 바로 그 판정
+    expect(await page.evaluate(() => "__TAURI_INTERNALS__" in window)).toBe(true);
+    await expect(page.getByText("데스크톱")).toBeVisible();
+  });
+
+  test("open_path 는 없는 경로를 열기 전에 거절한다", async () => {
+    // v0.7·v0.8 두 번 연속 확인 못 하고 나갔던 자리다. 이제 여기서 막힌다.
+    const error = await page.evaluate(async () => {
+      const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
+        .__TAURI_INTERNALS__.invoke;
+      try {
+        await invoke("open_path", { path: "C:\\없는폴더\\없는파일.pdf" });
+        return null;
+      } catch (e) {
+        return String(e);
+      }
+    });
+    expect(error, "없는 경로인데 조용히 성공했다").not.toBeNull();
+    expect(error).toMatch(/찾을 수 없다/);
+  });
+
+  test("파일 링크를 걸 수 있는 환경으로 인식한다", async () => {
+    // 브라우저는 false 라 안내만 뜬다. 데스크톱에서 이게 false 면 기능이 통째로 죽는다.
+    await page.getByRole("button", { name: "+ 활동" }).click();
+    await expect(page.getByRole("button", { name: /파일 걸기/ })).toBeVisible();
+    await page.keyboard.press("Control+z");
+  });
+});

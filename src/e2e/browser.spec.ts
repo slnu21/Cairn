@@ -1,0 +1,136 @@
+/**
+ * 브라우저 모드 e2e. `npm run dev` 위에서 돈다.
+ *
+ * 단위 테스트가 답하지 못하는 것만 본다 — **화면에 실제로 보이는가.**
+ * "오류를 던진다"와 "오류가 보인다"는 다른 일이고, 후자를 못 봐서 v0.8 에 버그가 나갔다.
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/broken-link.cairn", import.meta.url));
+
+test.beforeEach(async ({ page }) => {
+  // File System Access 피커는 자동화로 못 연다. 지워서 <input type=file> 경로로 떨어뜨린다.
+  await page.addInitScript(() => {
+    delete (window as unknown as Record<string, unknown>).showOpenFilePicker;
+    delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
+  });
+  await page.goto("/");
+  await expect(page.getByRole("tab", { name: /흐름/ })).toBeVisible();
+});
+
+/**
+ * 잡기 안전한 막대를 고른다.
+ *
+ * 타임라인은 처음에 "오늘" 근처로 스크롤하므로 앞쪽 막대가 **고정된 이름 칸 뒤로** 들어갈 수
+ * 있다. 그 위를 누르면 이름 칸이 이벤트를 먹어 끌기가 시작되지 않는다.
+ */
+async function grabbable(page: Page, selector: string) {
+  const all = page.locator(selector);
+  for (let i = 0; i < (await all.count()); i++) {
+    const bar = all.nth(i);
+    const box = await bar.boundingBox();
+    if (box && box.x > 320 && box.width >= 8) return { bar, box };
+  }
+  throw new Error(`잡을 수 있는 막대가 없다: ${selector}`);
+}
+
+/** 흐름 지도에서 이름으로 활동을 고른다. */
+async function select(page: Page, name: string) {
+  await page.locator(`svg g[role="button"]`).filter({ has: page.locator("title", { hasText: name }) }).first().click();
+  await expect(page.locator("aside input").first()).toHaveValue(name);
+}
+
+test("예시 프로젝트가 다섯 화면 모두 뜬다", async ({ page }) => {
+  for (const tab of ["오늘", "흐름", "타임라인", "점검", "표"]) {
+    await page.getByRole("tab", { name: new RegExp(tab) }).click();
+    await expect(page.getByRole("tab", { name: new RegExp(tab) })).toHaveAttribute("aria-selected", "true");
+  }
+});
+
+test("바깥 스크롤이 생기지 않는다 — 이중 스크롤 회귀 방지", async ({ page }) => {
+  for (const tab of ["오늘", "흐름", "타임라인", "점검", "표"]) {
+    await page.getByRole("tab", { name: new RegExp(tab) }).click();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    );
+    expect(overflow, `${tab} 탭에 빈 바깥 스크롤이 있다`).toBe(0);
+  }
+});
+
+test("활동을 추가하고 되돌린다", async ({ page }) => {
+  const undo = page.getByRole("button", { name: /되돌리기/ });
+  await expect(undo).toBeDisabled();
+
+  await page.getByRole("button", { name: "+ 활동" }).click();
+  await expect(page.locator("aside input").first()).toHaveValue("새 활동");
+  await expect(undo).toBeEnabled();
+
+  await undo.click();
+  await expect(page.locator("svg title", { hasText: "새 활동" })).toHaveCount(0);
+  await expect(undo).toBeDisabled();
+});
+
+test("이어 친 글자는 되돌리기 한 걸음이다", async ({ page }) => {
+  await select(page, "사양서 작성");
+  const name = page.locator("aside input").first();
+  await name.fill("사양서 작성 v2");
+  await expect(name).toHaveValue("사양서 작성 v2");
+
+  await page.keyboard.press("Control+z");
+  await expect(name).toHaveValue("사양서 작성");
+});
+
+test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async ({ page }) => {
+  await page.getByRole("tab", { name: /타임라인/ }).click();
+  const { box } = await grabbable(page, 'span[title*="착수일 옮기기"]');
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 8 });
+
+  await expect(page.getByText(/로 옮기면 —/)).toBeVisible();
+  await expect(page.getByText(/놓으면 확정, Esc 취소/)).toBeVisible();
+
+  // Esc 로 취소하면 흔적이 남지 않는다
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/로 옮기면 —/)).toHaveCount(0);
+  await page.mouse.up();
+});
+
+test("기간 손잡이를 끌면 기간 변화를 먼저 말한다", async ({ page }) => {
+  await page.getByRole("tab", { name: /타임라인/ }).click();
+  const { box } = await grabbable(page, 'span[title*="기간 바꾸기"]');
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 8 });
+
+  await expect(page.getByText(/기간 \d+ → \d+일/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});
+
+test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }) => {
+  // 옮겨진 파일을 가리키는 문서를 연다. 브라우저 어댑터는 <input> 을 DOM 에 붙이지 않고
+  // 바로 click() 하므로, 요소가 아니라 파일 선택 이벤트를 잡는다.
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "열기" }).click(),
+  ]);
+  await chooser.setFiles(FIXTURE);
+  await expect(page.getByText("링크 확인용")).toBeVisible();
+
+  await select(page, "도면 검토");
+
+  // 파일 섹션은 인스펙터 아래쪽이다 — 여기서 누른 오류가 위쪽에만 뜨면 화면 밖이 된다
+  const open = page.locator('aside button[title*="눌러서 열기"]').first();
+  await open.scrollIntoViewIfNeeded();
+  await open.click();
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(alert).toBeInViewport();
+  await expect(page.getByText(/찾을 수 없습니다/)).toBeVisible();
+});

@@ -1,0 +1,19 @@
+{
+  // e2e 는 Node 위에서 돈다 — DOM 만 있는 본 설정으로는 검사할 수 없어 따로 둔다.
+  // Playwright 는 타입을 그냥 벗겨 내고 실행하므로, 여기서 안 잡으면 아무도 안 잡는다.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["e2e", "playwright.config.ts"]
+}

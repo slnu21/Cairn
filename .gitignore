@@ -27,3 +27,7 @@ release/
 .idea/
 .DS_Store
 Thumbs.db
+
+# === e2e ===
+test-results/
+playwright-report/
