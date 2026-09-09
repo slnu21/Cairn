@@ -6,7 +6,7 @@
  * 제자리에서 고치면 캐시가 어긋난다. 바꿀 때는 새 객체를 만든다.
  */
 
-import { addDays, compareDates, type PlainDate, weekdayIndex } from "./date";
+import { addDays, compareDates, diffDays as daysBetween, type PlainDate, weekdayIndex } from "./date";
 
 /**
  * 기간을 세는 단위.
@@ -128,6 +128,27 @@ export function finishOf(
   return basis === "workdays"
     ? advanceWorkdays(cal, start, duration - 1)
     : addDays(start, duration - 1);
+}
+
+/**
+ * `finishOf`의 역 중 다른 하나 — 착수일과 종료일에서 **기간**.
+ *
+ * 막대 끝을 끌어 기간을 바꿀 때 쓴다. 화면은 픽셀에서 날짜를 얻고, 그 날짜에 맞는 기간이
+ * 얼마인지는 기준(근무일/달력일)이 정한다. 화면에서 `dx / pxPerDay` 로 어림하면
+ * **근무일 기준 활동이 주말을 지날 때마다 어긋난다.**
+ *
+ * 종료일이 착수일보다 앞이면 0(마일스톤)으로 접는다.
+ */
+export function durationBetween(
+  cal: WorkCalendar,
+  start: PlainDate,
+  finish: PlainDate,
+  basis: DurationBasis,
+): number {
+  if (compareDates(finish, start) < 0) return 0;
+  return basis === "workdays"
+    ? workdaysBetween(cal, start, finish)
+    : Math.max(0, daysBetween(start, finish) + 1);
 }
 
 /** `finishOf`의 역. 종료일과 기간에서 착수일. */

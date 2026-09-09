@@ -9,9 +9,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, type PlainDate } from "../../core/date";
+import type { PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
-import { describeMove, previewMove, type MovePreview } from "../../core/preview";
+import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
 import { createScale, monthTicks, padDomain } from "../flow/scale";
 import { T } from "../theme";
@@ -36,11 +36,17 @@ const DRAG_THRESHOLD_PX = 3;
 interface DragState {
   id: string;
   pointerId: number;
+  /** `move` 는 막대 몸통, `resize` 는 오른쪽 끝 손잡이. */
+  mode: "move" | "resize";
   originClientX: number;
-  originStart: PlainDate;
+  /** `move` 면 원래 착수일, `resize` 면 원래 종료일. */
+  anchor: PlainDate;
   dayDelta: number;
   moved: boolean;
 }
+
+/** 기간 손잡이 폭. 이보다 좁으면 잡기 어렵고, 넓으면 짧은 막대가 통째로 손잡이가 된다. */
+const RESIZE_HANDLE = 7;
 
 export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, onChange }: TimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -49,10 +55,15 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
 
   // 후보 문서에 `schedule()` 을 돌린 결과. 끌린 날이 바뀔 때만 다시 계산한다.
   // `today` 를 App 과 똑같이 넘긴다 — 옵션이 갈리면 "밀렸다"가 화면과 어긋난다.
-  const preview: MovePreview | null = useMemo(() => {
+  const preview: DragPreview | null = useMemo(() => {
     if (!drag || !drag.moved) return null;
     try {
-      return previewMove(doc, result, drag.id, addDays(drag.originStart, drag.dayDelta), { today });
+      return previewDrag(
+        doc,
+        result,
+        { activityId: drag.id, mode: drag.mode, anchor: drag.anchor, dayDelta: drag.dayDelta },
+        { today },
+      );
     } catch {
       // 끌던 중에 문서가 바뀌어 활동이 사라지는 경우. 미리보기만 접는다.
       return null;
@@ -73,6 +84,37 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
     if (preview?.changed) onChange?.(preview.next);
     setDrag(null);
   };
+
+  /** 몸통(옮기기)과 오른쪽 손잡이(기간)가 같은 핸들러를 mode 만 바꿔 쓴다. */
+  const handlers = (id: string, mode: "move" | "resize", anchor: PlainDate) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!onChange || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // 포인터가 이미 사라졌으면 던진다. 이벤트 핸들러에서 던지면 React 가
+      // 트리를 통째로 버려 화면이 백지가 된다 — 캡처는 편의지 필수가 아니다.
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* 캡처 없이도 같은 요소 위에서는 끌린다 */
+      }
+      setDrag({ id, pointerId: e.pointerId, mode, originClientX: e.clientX, anchor, dayDelta: 0, moved: false });
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!drag || drag.id !== id || drag.mode !== mode || drag.pointerId !== e.pointerId) return;
+      const dx = e.clientX - drag.originClientX;
+      if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+      const dayDelta = Math.round(dx / pxPerDay);
+      if (drag.moved && dayDelta === drag.dayDelta) return;
+      setDrag({ ...drag, dayDelta, moved: true });
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      if (!drag || drag.id !== id) return;
+      e.stopPropagation();
+      commitDrag();
+    },
+    onPointerCancel: () => setDrag(null),
+  });
 
   const domain = padDomain(result.projectStart, result.projectFinish);
   const scale = createScale(domain.start, domain.end, pxPerDay);
@@ -154,7 +196,13 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
             pointerEvents: "none",
           }}
         >
-          <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeMove(preview)}
+          {preview.mode === "move" ? (
+            <>
+              <b style={{ color: T.ink }}>{preview.effective}</b> 로 옮기면 — {describeDrag(preview)}
+            </>
+          ) : (
+            <>{describeDrag(preview)}</>
+          )}
           <span style={{ color: T.ink3 }}> · 놓으면 확정, Esc 취소</span>
         </div>
       )}
@@ -194,6 +242,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
         // 끌리는 중이면 **요청한 자리가 아니라 실제로 앉는 자리**를 그린다.
         // 요청한 자리에 그리면 놓는 순간 막대가 튀어서 어디로 갔는지 알 수 없다.
         const dragging = drag?.moved === true && drag.id === row.id;
+        const resizing = dragging && drag?.mode === "resize";
         const after = preview?.nextResult.byId[row.id];
         const moved = preview?.shifted.find((m) => m.activityId === row.id);
         // 미리보기가 떠 있는 동안에는 **모든 줄이 후보 일정으로** 그려진다.
@@ -277,40 +326,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
               )}
               {/* 마일스톤은 폭이 없다. 6px 막대로 그리면 짧은 활동과 구별이 안 되므로 마름모로. */}
               <span
-                onPointerDown={(e) => {
-                  if (!onChange || e.button !== 0) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  // 포인터가 이미 사라졌으면 던진다. 이벤트 핸들러에서 던지면 React 가
-                  // 트리를 통째로 버려 화면이 백지가 된다 — 캡처는 편의지 필수가 아니다.
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    /* 캡처 없이도 같은 요소 위에서는 끌린다 */
-                  }
-                  setDrag({
-                    id: row.id,
-                    pointerId: e.pointerId,
-                    originClientX: e.clientX,
-                    originStart: s.es,
-                    dayDelta: 0,
-                    moved: false,
-                  });
-                }}
-                onPointerMove={(e) => {
-                  if (!drag || drag.id !== row.id || drag.pointerId !== e.pointerId) return;
-                  const dx = e.clientX - drag.originClientX;
-                  if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
-                  const dayDelta = Math.round(dx / pxPerDay);
-                  if (drag.moved && dayDelta === drag.dayDelta) return;
-                  setDrag({ ...drag, dayDelta, moved: true });
-                }}
-                onPointerUp={(e) => {
-                  if (!drag || drag.id !== row.id) return;
-                  e.stopPropagation();
-                  commitDrag();
-                }}
-                onPointerCancel={() => setDrag(null)}
+                {...handlers(row.id, "move", s.es)}
                 title={onChange ? "끌어서 착수일 옮기기 (Esc 취소)" : undefined}
                 style={
                   activity.kind === "milestone"
@@ -345,6 +361,25 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                       }
                 }
               />
+              {/* 기간 손잡이 — 막대 오른쪽 끝. 마일스톤은 폭이 없어 붙이지 않는다. */}
+              {onChange && activity.kind !== "milestone" && (
+                <span
+                  {...handlers(row.id, "resize", shown.ef)}
+                  title="끌어서 기간 바꾸기 (Esc 취소)"
+                  style={{
+                    position: "absolute",
+                    left: x + w - RESIZE_HANDLE,
+                    top: 7,
+                    width: RESIZE_HANDLE + 3,
+                    height: 16,
+                    cursor: "ew-resize",
+                    touchAction: "none",
+                    borderRight: resizing ? `2px solid ${T.ink}` : undefined,
+                    borderTopRightRadius: 3,
+                    borderBottomRightRadius: 3,
+                  }}
+                />
+              )}
               <span
                 style={{
                   position: "absolute",
@@ -359,7 +394,8 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                 {activity.kind === "milestone"
                   ? shown.es.slice(5).replace("-", "/")
                   : `${shown.es.slice(5).replace("-", "/")}–${shown.ef.slice(5).replace("-", "/")}`}
-                {moved && ` · +${moved.days}일 밀림`}
+                {resizing && preview?.mode === "resize" && ` · 기간 ${preview.to}일`}
+                {moved && ` · ${moved.days > 0 ? "+" : ""}${moved.days}일 ${moved.days > 0 ? "밀림" : "당김"}`}
                 {!undecided && shown.totalFloat > 0 && ` · 여유 ${shown.totalFloat}일`}
                 {shown.totalFloat < 0 && ` · ${-shown.totalFloat}일 초과`}
                 {undecided && " · 미결정 (채택 전이라 일정은 임시)"}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceWorkdays,
+  durationBetween,
   finishOf,
   isWorkday,
   KR_FIVE_DAY,
@@ -8,9 +9,9 @@ import {
   prevWorkday,
   retreatWorkdays,
   startOf,
-  workdaySlack,
-  workdaysBetween,
   type WorkCalendar,
+  workdaysBetween,
+  workdaySlack,
 } from "./calendar";
 
 // 2026-09-07(월) ~ 09-13(일) 이 기준 주다.
@@ -148,5 +149,42 @@ describe("finishOf / startOf", () => {
   it("기간 0(마일스톤)은 착수일이 곧 종료일", () => {
     expect(finishOf(cal, "2026-09-07", 0, "workdays")).toBe("2026-09-07");
     expect(startOf(cal, "2026-09-07", 0, "workdays")).toBe("2026-09-07");
+  });
+});
+
+describe("durationBetween — finishOf 의 역", () => {
+  it("근무일 기준: finishOf 로 돌아온다", () => {
+    for (const d of [1, 2, 5, 10, 42]) {
+      const finish = finishOf(KR_FIVE_DAY, "2026-07-06", d, "workdays");
+      expect(durationBetween(KR_FIVE_DAY, "2026-07-06", finish, "workdays")).toBe(d);
+    }
+  });
+
+  it("달력일 기준: finishOf 로 돌아온다", () => {
+    for (const d of [1, 3, 14, 42]) {
+      const finish = finishOf(KR_FIVE_DAY, "2026-07-06", d, "calendardays");
+      expect(durationBetween(KR_FIVE_DAY, "2026-07-06", finish, "calendardays")).toBe(d);
+    }
+  });
+
+  it("주말을 지나도 근무일만 센다 — dx/pxPerDay 로 어림하면 여기서 어긋난다", () => {
+    // 2026-07-06(월) ~ 2026-07-17(금) = 달력 12일, 근무일 10일
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-06", "2026-07-17", "workdays")).toBe(10);
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-06", "2026-07-17", "calendardays")).toBe(12);
+  });
+
+  it("휴일을 뺀다", () => {
+    const cal = { id: "h", weekMask: "1111100", holidays: ["2026-07-08" as const] };
+    expect(durationBetween(cal, "2026-07-06", "2026-07-10", "workdays")).toBe(4);
+  });
+
+  it("종료가 착수보다 앞이면 0 — 마일스톤으로 접는다", () => {
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-10", "2026-07-06", "workdays")).toBe(0);
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-10", "2026-07-06", "calendardays")).toBe(0);
+  });
+
+  it("같은 날이면 1일이다", () => {
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-06", "2026-07-06", "workdays")).toBe(1);
+    expect(durationBetween(KR_FIVE_DAY, "2026-07-06", "2026-07-06", "calendardays")).toBe(1);
   });
 });
