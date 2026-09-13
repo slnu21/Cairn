@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { printed, watchPrint } from "./printProbe";
 
@@ -246,6 +246,47 @@ test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async ({
   // 인쇄 대상 문서에 요약이 실제로 들어 있는지 — 여기가 비면 빈 장이 나간다
   expect(prints[0].text).toContain("A라인 비전검사기 도입");
   expect(prints[0].text).toContain("미결정");
+});
+
+/**
+ * 인쇄 레이아웃. **단위 테스트는 CSS 문자열이 들어 있다는 것까지만 말해 준다** — named page
+ * (`@page map`)가 실제로 먹는지는 엔진이 찍은 PDF 의 페이지 크기로만 확인된다. 세로 본문
+ * 폭에 지도를 넣으면 글자가 4px 가 되므로, 이 한 장이 가로인지가 인쇄물의 쓸모를 가른다.
+ */
+test("지도는 인쇄에서 가로 한 장에 단독으로 앉는다", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.use.headless === false, "page.pdf() 는 헤드리스에서만 된다");
+
+  await page.getByRole("button", { name: "내보내기" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
+  ]);
+
+  // **확장자 없는 임시 파일로 열면 안 된다** — `file:` 은 확장자로 형식을 정하므로 평문으로
+  // 읽히고, 스타일이 없으니 전부 세로로 찍혀 이 테스트가 조용히 무의미해진다
+  const file = testInfo.outputPath("summary.html");
+  await download.saveAs(file);
+
+  const doc = await page.context().newPage();
+  await doc.goto(pathToFileURL(file).href);
+  // preferCSSPageSize 를 주지 않으면 전부 A4 세로로 찍혀 판정이 무의미해진다
+  const pdf = await doc.pdf({ printBackground: true, preferCSSPageSize: true });
+  await doc.close();
+
+  const boxes = [
+    ...pdf
+      .toString("latin1")
+      .matchAll(/MediaBox\s*\[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]/g),
+  ].map((m) => ({ w: Math.round(+m[1]), h: Math.round(+m[2]) }));
+
+  expect(boxes.length, "PDF 에서 페이지 박스를 못 읽었다").toBeGreaterThan(1);
+  const landscape = boxes.flatMap((b, i) => (b.w > b.h ? [i] : []));
+
+  expect(landscape, "가로 장은 지도 한 장뿐이어야 한다").toHaveLength(1);
+  // 첫 장이 가로면 제목·수치가 가로로 나가고 지도가 앞장을 비운 것이다
+  expect(landscape[0]).toBeGreaterThan(0);
+  expect(boxes[landscape[0]], "A4 가로(842x595pt)가 아니다").toEqual({ w: 842, h: 595 });
+  expect(boxes[0], "첫 장이 A4 세로(595x842pt)가 아니다").toEqual({ w: 595, h: 842 });
 });
 
 test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) => {

@@ -32,9 +32,17 @@ export function printHtml(html: string): void {
   frame.setAttribute("aria-hidden", "true");
   // 화면 밖으로 보내 눈에만 안 띄게 둔다. `display:none`·`visibility:hidden` 은 인쇄 대상에서
   // 빠질 수 있고, 1px 로 접어 두면 인쇄 레이아웃이 그 폭을 물려받을 수 있다.
-  // **A4 폭(96dpi 기준 794×1123)만큼은 실제로 펼쳐 둔다.**
+  //
+  // 크기는 **요약이 쓰는 장 중 가장 넓은 본문 박스**에 맞춘다 — 가로 A4(지도 장)의
+  // 297-28 = 269mm. 전지 크기(210×297mm)로 두면 세로 본문(182mm)보다 13% 넓게 배치되어
+  // 오른쪽이 잘릴 수 있다(2026-09-13 보고).
+  //
+  // **세로 폭은 문서가 스스로 지킨다** — `core/export` 의 `@media print { body { max-width:
+  // 182mm } }`. 인쇄 틀의 폭과 종이의 폭 중 어느 쪽이 배치에 쓰이는지는 엔진의 몫이라,
+  // 둘 다 맞아도 되도록 양쪽에서 막는다. mm 로 적는 이유는 `@page` 와 같은 단위로 묶어
+  // 두 값이 따로 흐르지 않게 하기 위해서다.
   frame.style.cssText =
-    "position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;pointer-events:none";
+    "position:fixed;left:-10000px;top:0;width:269mm;height:269mm;border:0;pointer-events:none";
 
   let cleaned = false;
   const cleanup = () => {

@@ -80,6 +80,28 @@ describe("요약 HTML — 완결형 단일 파일", () => {
     expect(html).toContain("@media print");
     expect(html).toContain("@page");
   });
+
+  it("본문은 세로 A4 의 본문 폭을 스스로 지킨다 — 인쇄 틀이 넓어도 안 잘리게", () => {
+    // `@page` 여백 14mm → 210-28 = 182mm. 이 한 줄이 없으면 넓은 틀에서 오른쪽이 잘린다
+    expect(html).toMatch(/@media print[\s\S]*max-width:\s*182mm/);
+    expect(html).toContain("@page { size: A4; margin: 14mm }");
+  });
+
+  it("지도는 가로 한 장을 혼자 쓴다", () => {
+    const withMap = summaryHtml(input(EQUIPMENT_INTRO_DOC, { svg: MAP_SVG }));
+    expect(withMap).toContain("@page map { size: A4 landscape; margin: 14mm }");
+    expect(withMap).toMatch(/figure\.map\s*{[^}]*page:\s*map/);
+    // 가로 장에서는 지도만 본문 폭 제한을 벗어나 제 폭(297-28=269mm)을 받는다
+    expect(withMap).toMatch(/figure\.map\s*{[^}]*width:\s*269mm/);
+  });
+
+  it("지도는 `지금 봐야 할 것` 다음에 온다 — 첫 장이 제목만으로 끝나지 않게", () => {
+    const withMap = summaryHtml(input(EQUIPMENT_INTRO_DOC, { svg: MAP_SVG }));
+    // 지도가 머리 바로 뒤면 가로 장 앞에서 끊겨 첫 장이 제목+수치만으로 남는다
+    expect(withMap.indexOf("지금 봐야 할 것")).toBeLessThan(withMap.indexOf('<figure class="map">'));
+    // 표들보다는 앞이다 — 요약은 그림 먼저, 세부는 뒤
+    expect(withMap.indexOf('<figure class="map">')).toBeLessThan(withMap.indexOf("<h2>활동</h2>"));
+  });
 });
 
 describe("요약 HTML — 내용", () => {
