@@ -9,6 +9,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
+import { printed, watchPrint } from "./printProbe";
+
 const FIXTURE = fileURLToPath(new URL("./fixtures/broken-link.cairn", import.meta.url));
 
 test.beforeEach(async ({ page }) => {
@@ -223,6 +225,27 @@ test("흐름 지도를 PNG 로 내보낸다", async ({ page }) => {
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   );
   expect(bytes.byteLength).toBeGreaterThan(5000);
+});
+
+/**
+ * 인쇄(PDF). **대화상자는 네이티브라 못 열지만 "어느 문서에 print() 가 가는가"는 볼 수 있다** —
+ * v0.10·v0.11 은 iframe 의 초기 `about:blank` 에 print() 를 보내 **빈 장을 인쇄했다.**
+ * "인쇄가 안 된다"가 아니라 "빈 것이 인쇄된다"였으므로 예외도 로그도 없었다.
+ */
+test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async ({ page }) => {
+  // 그냥 두면 네이티브 대화상자가 떠서 테스트가 멈춘다
+  await watchPrint(page);
+
+  await page.getByRole("button", { name: "내보내기" }).click();
+  await page.getByRole("button", { name: /요약 인쇄/ }).click();
+  const prints = await printed(page);
+
+  // 초기 빈 문서에서 한 번, 요약에서 또 한 번 부르면 대화상자가 두 번 뜬다
+  expect(prints).toHaveLength(1);
+  expect(prints[0].href, "초기 빈 문서를 인쇄했다").not.toBe("about:blank");
+  // 인쇄 대상 문서에 요약이 실제로 들어 있는지 — 여기가 비면 빈 장이 나간다
+  expect(prints[0].text).toContain("A라인 비전검사기 도입");
+  expect(prints[0].text).toContain("미결정");
 });
 
 test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) => {
