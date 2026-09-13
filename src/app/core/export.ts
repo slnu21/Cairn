@@ -26,7 +26,12 @@ export interface SummaryInput {
   coverage: CoverageResult;
   today: PlainDate;
   /**
-   * 흐름 지도 SVG. 주면 표 앞에 끼워 넣는다.
+   * 흐름 지도 SVG. 주면 **`지금 봐야 할 것` 다음, 표들 앞**에 끼워 넣는다.
+   *
+   * 이 자리는 종이가 정했다 — 인쇄에서 지도는 가로 한 장을 혼자 쓰므로(`@page map`),
+   * 지도가 머리 바로 뒤에 있으면 첫 장이 제목과 수치만으로 끝나 버린다. 지금 봐야 할 것을
+   * 먼저 두면 첫 장이 차고, 지도는 그다음 장에서 가로로 펼쳐진다.
+   *
    * **문자열 그대로 들어가므로 우리가 직렬화한 것만 준다** — 바깥에서 온 마크업을 넣지 않는다.
    */
   svg?: string;
@@ -64,6 +69,22 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/**
+ * 스타일. **주석을 이 문자열 안에 쓰지 않는다** — 내보낸 문서에 그대로 실려 나가고,
+ * 백틱 하나가 템플릿 리터럴을 끊는다(실제로 끊었다). 근거는 여기 위에 적는다.
+ *
+ * 인쇄(`@media print` + `@page`)에서 정한 것 세 가지 —
+ *
+ * 1. **본문 폭을 문서가 스스로 지킨다**(`body { max-width: 182mm }`). `@page` 여백이 14mm 라
+ *    세로 A4 의 본문은 210-28 = 182mm 다. 인쇄 틀(`view/export/print` 의 iframe)이 그보다
+ *    넓게 배치되면 넘친 만큼 오른쪽이 잘린다 — 2026-09-13 에 그렇게 잘렸다. 틀의 폭과 종이의
+ *    폭 중 어느 쪽이 배치에 쓰이는지는 엔진의 몫이므로 **양쪽에서 막는다.**
+ * 2. **지도는 가로 한 장을 혼자 쓴다**(`@page map` + `page: map`). 세로 본문 폭에 넣으면
+ *    1760px 지도가 축척 0.39 로 줄어 글자가 4px 가 된다 — 읽을 수 없는 것을 실으면 종이만
+ *    버린다. 가로 본문(269mm)에서 0.58 이고, 그래도 **작업용 차트가 아니라 계획의 모양과
+ *    오늘의 위치를 보는 개요**다. 이름은 활동 표가 들고 있다(지도의 이름은 칸에 맞춰 잘린다).
+ * 3. **수치는 줄당 4칸 고정.** 자동 줄바꿈에 맡기면 8칸이 7+1 로 감겨 마지막 칸만 외로 떨어진다.
+ */
 const STYLE = `
 :root { color-scheme: light }
 * { box-sizing: border-box }
@@ -101,12 +122,17 @@ figure.map { margin: 14px 0 0; border: 1px solid #D4DAE1; border-radius: 6px; pa
 figure.map svg { width: 100%; height: auto; display: block }
 footer { margin-top: 26px; padding-top: 9px; border-top: 1px solid #D4DAE1; color: #7F8D9B; font-size: 10.5px }
 @media print {
-  body { padding: 0 }
+  body { padding: 0; max-width: 182mm }
   h2 { break-after: avoid }
-  tr, figure.map { break-inside: avoid }
+  tr { break-inside: avoid }
   .figures div { background: #F6F8FA !important; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+  .figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px }
+  .figures div { min-width: 0 }
+  figure.map { page: map; break-before: page; break-after: page; break-inside: avoid }
+  figure.map { margin: 0; padding: 0; border: 0; border-radius: 0; width: 269mm; max-width: none }
 }
 @page { size: A4; margin: 14mm }
+@page map { size: A4 landscape; margin: 14mm }
 `;
 
 function figures(input: SummaryInput, diff: BaselineDiff | null): string {
@@ -310,8 +336,8 @@ export function summaryHtml(input: SummaryInput): string {
 <h1>${escapeHtml(doc.project.name)}</h1>
 <p class="meta">${escapeHtml(head)}</p>
 ${figures(input, diff)}
-${input.svg ? `<figure class="map">${input.svg}</figure>` : ""}
 ${attentionSection(items)}
+${input.svg ? `<figure class="map">${input.svg}</figure>` : ""}
 ${baselineSection(diff)}
 ${activitySection(input, phases)}
 ${coverageSection(coverage.rows, phases)}
