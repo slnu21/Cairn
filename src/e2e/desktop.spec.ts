@@ -6,12 +6,13 @@
  *
  * 화면 동작(오류가 보이는지 등)은 `browser.spec.ts` 가 맡는다. 여기서 또 하면 두 벌이 된다.
  *
- * **자동화하지 못하는 것 두 가지** — 둘 다 OS 로 넘어가는 일이라 원리상 붙을 자리가 없다.
+ * **자동화하지 못하는 것 세 가지** — 전부 OS 로 넘어가는 일이라 원리상 붙을 자리가 없다.
  * 1. 파일 대화상자(`pickAnyFile`) — 네이티브 창이라 CDP 가 닿지 않는다
  * 2. "기본 프로그램으로 실제로 뜬다" — `explorer.exe` 에 넘긴 뒤는 OS 의 일이고,
  *    테스트가 남의 화면에 창을 띄우게 두는 것도 곤란하다
- * 그래서 여기서는 **거절 계약**(없는 경로)만 자동으로 못 박는다. 실제로 열리는지는
- * 릴리스 전 수동 확인 항목이다.
+ * 3. 인쇄 대화상자가 뜨고 종이에 무엇이 찍히는지 — WebView2 의 네이티브 창이다
+ * 그래서 여기서는 **거절 계약**(없는 경로)과 **인쇄하러 가는 문서**만 자동으로 못 박는다.
+ * 실제로 열리는지·찍히는지는 릴리스 전 수동 확인 항목이다.
  */
 
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
@@ -20,6 +21,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { printed, watchPrint } from "./printProbe";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CDP_PORT = 9333;
@@ -138,5 +141,24 @@ test.describe("데스크톱 (Tauri 경계)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  /**
+   * **사용자가 빈 장을 받은 자리가 여기다.** 엔진은 브라우저와 같지만 실제로 인쇄하는 곳은
+   * WebView2 이고, v0.7·v0.8 의 교훈대로 확인하지 않은 자리에서 버그가 난다. 대화상자는
+   * 네이티브라 못 보므로 **어느 문서로 인쇄하러 가는지**까지 본다.
+   */
+  test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async () => {
+    // 바꿔치기하지 않으면 남의 화면에 인쇄 대화상자가 떠서 테스트가 멈춘다
+    await watchPrint(page);
+
+    await page.getByRole("button", { name: "내보내기" }).click();
+    await page.getByRole("button", { name: /요약 인쇄/ }).click();
+    const prints = await printed(page);
+
+    expect(prints).toHaveLength(1);
+    expect(prints[0].href, "초기 빈 문서를 인쇄했다").not.toBe("about:blank");
+    expect(prints[0].text).toContain("A라인 비전검사기 도입");
+    expect(prints[0].text).toContain("미결정");
   });
 });
