@@ -7,6 +7,7 @@
 
 import type { TemplateItem } from "./coverage";
 import type { Activity, Adoption, CairnDoc, Gate, GateCriterion } from "./doc";
+import { TERM } from "./labels";
 
 export class DecisionError extends Error {
   constructor(message: string) {
@@ -74,10 +75,10 @@ export function instantiateTemplateItem(
   options: InstantiateOptions,
 ): CairnDoc {
   if (doc.activities.some((a) => a.templateItemId === item.id)) {
-    throw new DecisionError(`이미 프로젝트에 있는 템플릿 항목이다: ${item.id}`);
+    throw new DecisionError(`이미 프로젝트에 있는 ${TERM.templateItem}이다: ${item.id}`);
   }
   if (!doc.phases.some((p) => p.id === item.phaseId)) {
-    throw new DecisionError(`템플릿 항목의 단계가 프로젝트에 없다: ${item.phaseId}`);
+    throw new DecisionError(`${TERM.templateItem}의 단계가 프로젝트에 없다: ${item.phaseId}`);
   }
   const reason = options.naReason?.trim();
   if (options.adoption === "na" && !reason) {

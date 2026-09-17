@@ -17,6 +17,16 @@ import {
 } from "../../core/decisions";
 import type { ActivityKind, Adoption, CairnDoc, LinkType } from "../../core/doc";
 import {
+  ADOPTION_LABEL,
+  BASIS_HINT,
+  BASIS_LABEL,
+  KIND_HINT,
+  KIND_LABEL,
+  LINK_TYPE_LABEL,
+  STATUS_LABEL,
+  TERM,
+} from "../../core/labels";
+import {
   addDeliverable,
   addFileRef,
   addLink,
@@ -51,25 +61,11 @@ export interface InspectorProps {
   onOpenFilePath: (path: string) => Promise<void>;
 }
 
-const KINDS: ReadonlyArray<{ value: ActivityKind; label: string; hint: string }> = [
-  { value: "task", label: "작업", hint: "기간을 갖는 보통의 일" },
-  { value: "milestone", label: "마일스톤", hint: "기간 0 — 날짜 하나를 못 박는다" },
-  { value: "gate", label: "게이트", hint: "통과 조건을 갖는 결정 지점" },
-];
-
-const LINK_TYPES: ReadonlyArray<{ value: LinkType; label: string }> = [
-  { value: "FS", label: "FS 끝나면 시작" },
-  { value: "SS", label: "SS 같이 시작" },
-  { value: "FF", label: "FF 같이 끝남" },
-  { value: "SF", label: "SF 시작하면 끝냄" },
-];
-
-const STATUSES = [
-  { value: "todo", label: "대기" },
-  { value: "doing", label: "진행 중" },
-  { value: "blocked", label: "막힘" },
-  { value: "done", label: "완료" },
-] as const;
+// 라벨은 전부 `core/labels` 에서 온다 — 여기서 사전을 또 들면 점검·표·내보내기와 갈라진다.
+const KINDS: readonly ActivityKind[] = ["task", "milestone", "gate"];
+const LINK_TYPES: readonly LinkType[] = ["FS", "SS", "FF", "SF"];
+const STATUSES = ["todo", "doing", "blocked", "done"] as const;
+const ADOPTIONS: readonly Adoption[] = ["adopted", "na", "undecided"];
 
 const input: React.CSSProperties = {
   border: `1px solid ${T.rule}`,
@@ -181,35 +177,45 @@ export function Inspector({
       {links.map((l) => {
         const other = doc.activities.find((a) => a.id === l[key]);
         if (!other) return null;
+        // 두 줄이다 — 관계 유형에 코드만 두면 52px 에 들어가지만 뜻을 모른다. 라벨을 보이려면
+        // 이름과 한 줄에 못 넣는다(패널 322px).
         return (
-          <div key={l.id} style={{ display: "flex", gap: 4, alignItems: "center" }}>
-            <button
-              onClick={() => onSelect(other.id)}
-              style={{ ...smallButton, flex: 1, textAlign: "left", display: "flex", gap: 7, alignItems: "center", fontSize: 12.5, padding: "5px 8px" }}
-            >
-              <span style={{ width: 6, height: 6, borderRadius: "50%", background: color.get(other.phaseId), flex: "0 0 6px" }} />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{other.name}</span>
-            </button>
-            <select
-              value={l.type}
-              onChange={(e) => apply(() => updateLink(doc, l.id, { type: e.target.value as LinkType }))}
-              style={{ ...input, width: 52, padding: "3px 2px", fontSize: 11 }}
-              title="관계 유형"
-            >
-              {LINK_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.value}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              value={l.lag}
-              onChange={(e) => apply(() => updateLink(doc, l.id, { lag: Number(e.target.value) }), `lag:${l.id}`)}
-              style={{ ...input, width: 46, padding: "3px 4px", fontSize: 11 }}
-              title="간격(근무일)"
-            />
-            <button onClick={() => apply(() => removeLink(doc, l.id))} style={{ ...smallButton, padding: "2px 6px" }} title="연결 끊기">
-              ✕
-            </button>
+          <div key={l.id} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <button
+                onClick={() => onSelect(other.id)}
+                style={{ ...smallButton, flex: 1, textAlign: "left", display: "flex", gap: 7, alignItems: "center", fontSize: 12.5, padding: "5px 8px" }}
+              >
+                <span style={{ width: 6, height: 6, borderRadius: "50%", background: color.get(other.phaseId), flex: "0 0 6px" }} />
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{other.name}</span>
+              </button>
+              <button onClick={() => apply(() => removeLink(doc, l.id))} style={{ ...smallButton, padding: "2px 6px" }} title="연결 끊기">
+                ✕
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 4, alignItems: "center", paddingLeft: 2 }}>
+              <select
+                value={l.type}
+                onChange={(e) => apply(() => updateLink(doc, l.id, { type: e.target.value as LinkType }))}
+                style={{ ...input, flex: 1, padding: "2px 4px", fontSize: 11.5, color: T.ink2 }}
+                title="관계 유형"
+              >
+                {LINK_TYPES.map((t) => (
+                  <option key={t} value={t}>{t} · {LINK_TYPE_LABEL[t]}</option>
+                ))}
+              </select>
+              <label style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11.5, color: T.ink3 }} title={TERM.lagHint}>
+                {TERM.lag}
+                <input
+                  type="number"
+                  value={l.lag}
+                  onChange={(e) => apply(() => updateLink(doc, l.id, { lag: Number(e.target.value) }), `lag:${l.id}`)}
+                  style={{ ...input, width: 52, padding: "2px 4px", fontSize: 11.5 }}
+                  aria-label={`${TERM.lag} (근무일)`}
+                />
+                일
+              </label>
+            </div>
           </div>
         );
       })}
@@ -245,7 +251,7 @@ export function Inspector({
       />
       <div style={{ fontSize: 11.5, color: T.ink3, marginBottom: 12, display: "flex", gap: 8 }}>
         <span>{activity.id}</span>
-        {linked && <span>템플릿 항목</span>}
+        {linked && <span>{TERM.templateItem}</span>}
         <button
           onClick={() => {
             if (confirm(`'${activity.name}' 을(를) 지웁니다. 걸려 있던 연결과 게이트도 함께 사라집니다.`)) {
@@ -309,10 +315,10 @@ export function Inspector({
               apply(() => setActivityKind(doc, activity.id, next));
             }}
             style={input}
-            title={KINDS.find((k) => k.value === activity.kind)?.hint}
+            title={KIND_HINT[activity.kind]}
           >
             {KINDS.map((k) => (
-              <option key={k.value} value={k.value}>{k.label}</option>
+              <option key={k} value={k}>{KIND_LABEL[k]}</option>
             ))}
           </select>
         </Field>
@@ -324,7 +330,7 @@ export function Inspector({
             style={input}
           >
             {STATUSES.map((st) => (
-              <option key={st.value} value={st.value}>{st.label}</option>
+              <option key={st} value={st}>{STATUS_LABEL[st]}</option>
             ))}
           </select>
         </Field>
@@ -345,15 +351,15 @@ export function Inspector({
               disabled={milestone}
               onChange={(e) => apply(() => updateActivity(doc, activity.id, { basis: e.target.value as typeof activity.basis }))}
               style={{ ...input, ...(milestone ? { background: T.surfaceAlt, color: T.ink3 } : {}) }}
-              title="달력일은 주말에도 흐른다 — 외부 리드타임"
+              title={`${BASIS_LABEL[activity.basis]} — ${BASIS_HINT[activity.basis]}`}
             >
-              <option value="workdays">근무일</option>
-              <option value="calendardays">달력일 (주말 포함)</option>
+              <option value="workdays">{BASIS_LABEL.workdays}</option>
+              <option value="calendardays">{BASIS_LABEL.calendardays}</option>
             </select>
           </span>
         </Field>
 
-        <Field label="착수 제약">
+        <Field label={TERM.constraint}>
           <input
             type="date"
             value={activity.constraint?.date ?? ""}
@@ -365,44 +371,44 @@ export function Inspector({
               )
             }
             style={input}
-            title="이 날보다 먼저 시작할 수 없다 (SNET). 비우면 제약 없음"
+            title={`${TERM.constraintHint} (SNET)`}
           />
         </Field>
 
-        <Field label="담당">
+        <Field label={TERM.owner}>
           <input
             value={activity.owner ?? ""}
-            placeholder="사내 담당"
+            placeholder="예: 생산기술 김OO"
             onChange={(e) => apply(() => updateActivity(doc, activity.id, { owner: e.target.value }), `owner:${activity.id}`)}
             style={input}
           />
         </Field>
 
-        <Field label="수행 업체">
+        <Field label={TERM.party}>
           <input
             value={activity.party ?? ""}
-            placeholder="외부 수행 주체"
+            placeholder="외부 수행 업체"
             onChange={(e) => apply(() => updateActivity(doc, activity.id, { party: e.target.value }), `party:${activity.id}`)}
             style={input}
           />
         </Field>
 
-        <Field label="목표일">
+        <Field label={TERM.deadline}>
           <input
             type="date"
             value={activity.deadline ?? ""}
             onChange={(e) => apply(() => updateActivity(doc, activity.id, { deadline: e.target.value || undefined }))}
             style={input}
-            title="이 날까지 끝나야 한다. 조이기만 하고 여유를 만들지는 않는다"
+            title={TERM.deadlineHint}
           />
         </Field>
       </div>
 
       {linked && (
         <>
-          <h4 style={heading}>템플릿 결정</h4>
+          <h4 style={heading}>{TERM.templateItem} 결정</h4>
           <div style={{ display: "flex", gap: 0 }}>
-            {(["adopted", "na", "undecided"] as Adoption[]).map((value, i) => (
+            {ADOPTIONS.map((value, i) => (
               <button
                 key={value}
                 onClick={() => {
@@ -426,7 +432,7 @@ export function Inspector({
                   flex: 1,
                 }}
               >
-                {{ adopted: "채택", na: "해당없음", undecided: "미결정" }[value]}
+                {ADOPTION_LABEL[value]}
               </button>
             ))}
           </div>
@@ -460,15 +466,15 @@ export function Inspector({
           <dl style={{ display: "grid", gridTemplateColumns: "72px 1fr", gap: "5px 8px", fontSize: 12.5, margin: 0 }}>
             <dt style={{ color: T.ink3 }}>기간</dt>
             <dd style={{ margin: 0 }}>{s.es} – {s.ef}</dd>
-            <dt style={{ color: T.ink3 }}>총여유</dt>
+            <dt style={{ color: T.ink3 }} title={TERM.floatHint}>{TERM.float}</dt>
             <dd style={{ margin: 0, color: s.totalFloat <= 0 ? T.critical : T.ink, fontWeight: s.totalFloat <= 0 ? 600 : 400 }}>
               {s.totalFloat < 0
                 ? `${-s.totalFloat}일 초과 — 이미 늦었다`
                 : s.totalFloat === 0
-                  ? "0일 · 임계경로"
+                  ? `0일 · ${TERM.criticalPath}`
                   : `${s.totalFloat}일`}
             </dd>
-            <dt style={{ color: T.ink3 }}>최종 착수</dt>
+            <dt style={{ color: T.ink3 }}>{TERM.latestStart}</dt>
             <dd style={{ margin: 0 }}>{s.ls}</dd>
           </dl>
         </>

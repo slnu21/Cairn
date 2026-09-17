@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
+import { ADOPTION_LABEL, BASIS_LABEL, TERM } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
@@ -57,7 +58,7 @@ const META_SIZE = 10.6;
 const GATE_LANE = 46;
 
 /** 내보내기가 이 SVG 를 찾는 이름. 두 곳에 손으로 적으면 언젠가 갈라진다. */
-export const FLOW_MAP_LABEL = "프로젝트 흐름 지도";
+export const FLOW_MAP_LABEL = `프로젝트 ${TERM.flowMap}`;
 
 export function FlowMap(props: FlowMapProps) {
   const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly, onChange } = props;
@@ -551,7 +552,7 @@ function ActivityNode({
   const undecided = activity.adoption === "undecided";
   const span = activity.kind === "milestone" ? formatShort(s.es) : `${formatShort(s.es)}–${formatShort(s.ef)}`;
   const meta = undecided
-    ? "미결정"
+    ? ADOPTION_LABEL.undecided
     : movedDays !== undefined
       ? `${span} · +${movedDays}일 밀림`
       : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
@@ -560,7 +561,7 @@ function ActivityNode({
     <g
       tabIndex={0}
       role="button"
-      aria-label={`${name} ${undecided ? "미결정" : `${s.es}부터 ${s.ef}까지`}`}
+      aria-label={`${name} ${undecided ? ADOPTION_LABEL.undecided : `${s.es}부터 ${s.ef}까지`}`}
       style={{ cursor: draggable ? (dragging ? "grabbing" : "grab") : "pointer", opacity, touchAction: "none" }}
       {...handlers}
       onClick={() => onSelect(node.id)}
@@ -572,7 +573,7 @@ function ActivityNode({
       }}
     >
       <title>
-        {name} · {undecided ? "미결정" : `${s.es} – ${s.ef}`}
+        {name} · {undecided ? ADOPTION_LABEL.undecided : `${s.es} – ${s.ef}`}
       </title>
 
       {/* 원래 자리 — 어디서 얼마나 왔는지 보여야 "얼마나 밀리나"를 눈으로 읽는다 */}
@@ -661,7 +662,7 @@ function ActivityNode({
           fill={T.warn}
           fontWeight={600}
         >
-          달력
+          {BASIS_LABEL.calendardays.slice(0, 2)}
         </text>
       )}
       {activity.status === "done" && (

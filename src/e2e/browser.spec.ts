@@ -45,20 +45,28 @@ async function select(page: Page, name: string) {
   await expect(page.locator("aside input").first()).toHaveValue(name);
 }
 
+/**
+ * 탭의 접근성 이름은 `표Table` 처럼 ko 바로 뒤에 en 이 붙는다(사이에 공백 노드가 없다).
+ * `/표/` 는 `일정표Gantt` 에도 걸리므로 머리부터 en 의 첫 대문자까지 맞춘다.
+ */
+function tab(page: Page, ko: string) {
+  return page.getByRole("tab", { name: new RegExp(`^${ko}[A-Z]`) });
+}
+
 test("예시 프로젝트가 다섯 화면 모두 뜬다", async ({ page }) => {
-  for (const tab of ["오늘", "흐름", "타임라인", "점검", "표"]) {
-    await page.getByRole("tab", { name: new RegExp(tab) }).click();
-    await expect(page.getByRole("tab", { name: new RegExp(tab) })).toHaveAttribute("aria-selected", "true");
+  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표"]) {
+    await tab(page, ko).click();
+    await expect(tab(page, ko)).toHaveAttribute("aria-selected", "true");
   }
 });
 
 test("바깥 스크롤이 생기지 않는다 — 이중 스크롤 회귀 방지", async ({ page }) => {
-  for (const tab of ["오늘", "흐름", "타임라인", "점검", "표"]) {
-    await page.getByRole("tab", { name: new RegExp(tab) }).click();
+  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표"]) {
+    await tab(page, ko).click();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
     );
-    expect(overflow, `${tab} 탭에 빈 바깥 스크롤이 있다`).toBe(0);
+    expect(overflow, `${ko} 탭에 빈 바깥 스크롤이 있다`).toBe(0);
   }
 });
 
@@ -86,7 +94,7 @@ test("이어 친 글자는 되돌리기 한 걸음이다", async ({ page }) => {
 });
 
 test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async ({ page }) => {
-  await page.getByRole("tab", { name: /타임라인/ }).click();
+  await page.getByRole("tab", { name: /일정표/ }).click();
   const { box } = await grabbable(page, 'span[title*="착수일 옮기기"]');
 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -103,7 +111,7 @@ test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async
 });
 
 test("기간 손잡이를 끌면 기간 변화를 먼저 말한다", async ({ page }) => {
-  await page.getByRole("tab", { name: /타임라인/ }).click();
+  await page.getByRole("tab", { name: /일정표/ }).click();
   const { box } = await grabbable(page, 'span[title*="기간 바꾸기"]');
 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -120,7 +128,7 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
   // 바로 click() 하므로, 요소가 아니라 파일 선택 이벤트를 잡는다.
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "열기" }).click(),
+    page.getByRole("button", { name: "열기", exact: true }).click(),
   ]);
   await chooser.setFiles(FIXTURE);
   await expect(page.getByText("링크 확인용")).toBeVisible();
@@ -142,12 +150,12 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
  * 기준을 고치는 길은 결정하는 길과 따로 있어야 한다. 단위 테스트는 `core/edit` 가 옳게
  * 고친다는 것까지만 말해 준다 — **그 손잡이가 기본으로 숨어 있는가**는 화면에서만 보인다.
  */
-test("템플릿 항목을 더하고 지운다 — 편집은 한 번 눌러야 열린다", async ({ page }) => {
+test("표준 항목을 더하고 지운다 — 편집은 한 번 눌러야 열린다", async ({ page }) => {
   await page.getByRole("tab", { name: /점검/ }).click();
 
   const count = async () => {
-    const text = await page.getByText(/\d+개 항목/).innerText();
-    return Number(text.match(/(\d+)개 항목/)![1]);
+    const text = await page.getByText(/표준 항목 \d+개/).innerText();
+    return Number(text.match(/표준 항목 (\d+)개/)![1]);
   };
   const before = await count();
 
@@ -163,7 +171,7 @@ test("템플릿 항목을 더하고 지운다 — 편집은 한 번 눌러야 �
   expect(await count()).toBe(before + 1);
 
   // 더하자마자 채택이 아니다 — 새 항목은 결정되지 않은 채로 남는다
-  const remove = page.getByRole("button", { name: "'보전 교육 계획' 템플릿 항목 삭제" });
+  const remove = page.getByRole("button", { name: "'보전 교육 계획' 표준 항목 삭제" });
   await expect(remove).toBeVisible();
   await expect(
     page.getByRole("row").filter({ has: remove }).getByText("프로젝트에 없음"),
@@ -219,20 +227,20 @@ test("요약을 한 장짜리 HTML 로 내보낸다", async ({ page }) => {
   expect(fetchable).not.toMatch(/\bsrc\s*=/i);
   expect(fetchable).not.toMatch(/url\(\s*['"]?(?!#)/i);
   expect(html).toContain('<figure class="map">');
-  expect(html).toContain("미결정");
+  expect(html).toContain("미정");
 
   // 지도를 담으려고 흐름에 다녀왔어도 보던 화면으로 돌아온다
   await expect(page.getByRole("tab", { name: /점검/ })).toHaveAttribute("aria-selected", "true");
 });
 
-test("흐름 지도를 PNG 로 내보낸다", async ({ page }) => {
+test("흐름도를 PNG 로 내보낸다", async ({ page }) => {
   await openExport(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: /흐름 지도 PNG 저장/ }).click(),
+    page.getByRole("button", { name: /흐름도 PNG 저장/ }).click(),
   ]);
 
-  expect(download.suggestedFilename()).toMatch(/-흐름지도-\d{4}-\d{2}-\d{2}\.png$/);
+  expect(download.suggestedFilename()).toMatch(/-흐름도-\d{4}-\d{2}-\d{2}\.png$/);
   const bytes = await readFile((await download.path())!);
 
   // 확장자만 보면 빈 파일도 통과한다. 매직 바이트와 크기를 본다
@@ -260,7 +268,7 @@ test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async ({
   expect(prints[0].href, "초기 빈 문서를 인쇄했다").not.toBe("about:blank");
   // 인쇄 대상 문서에 요약이 실제로 들어 있는지 — 여기가 비면 빈 장이 나간다
   expect(prints[0].text).toContain("A라인 비전검사기 도입");
-  expect(prints[0].text).toContain("미결정");
+  expect(prints[0].text).toContain("미정");
 });
 
 /**
@@ -317,31 +325,31 @@ test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) =>
  * 기준선. 델타 계산은 단위 테스트가 촘촘히 본다 — 여기서는 **잡은 것이 화면에 나타나고
  * 뒤에 달라진 것이 잡히는가**만 본다.
  */
-test("기준선을 잡으면 기준 대비가 머리와 표에 나타난다", async ({ page }) => {
+test("기준 계획을 잡으면 기준 대비가 머리와 표에 나타난다", async ({ page }) => {
   await expect(page.getByText(/기준 대비/)).toHaveCount(0);
 
-  await page.getByRole("button", { name: "기준선" }).click();
-  await page.getByLabel("기준선 이름").fill("계약 시점");
-  await page.getByRole("button", { name: /지금 계획을 기준선으로/ }).click();
+  await page.getByRole("button", { name: "기준 계획" }).click();
+  await page.getByLabel("기준 계획 이름").fill("계약 시점");
+  await page.getByRole("button", { name: /지금 계획을 기준 계획으로/ }).click();
 
   // 막 잡았으니 종료는 그대로다
   await expect(page.getByText(/기준 대비/).first()).toBeVisible();
 
-  await page.getByRole("tab", { name: /표/ }).click();
-  await expect(page.getByRole("columnheader", { name: "기준 ES" })).toBeVisible();
+  await tab(page, "표").click();
+  await expect(page.getByRole("columnheader", { name: "기준 착수" })).toBeVisible();
   await expect(page.getByText("계약 시점")).toBeVisible();
   await expect(page.getByText(/밀림 0 · 당김 0 · 추가 0 · 빠짐 0/)).toBeVisible();
 
   // 기준선 뒤에 들어온 활동은 `추가`로 잡힌다
-  await page.getByRole("tab", { name: /흐름/ }).click();
+  await tab(page, "흐름도").click();
   await page.getByRole("button", { name: "+ 활동" }).click();
-  await page.getByRole("tab", { name: /표/ }).click();
+  await tab(page, "표").click();
   await expect(page.getByText(/추가 1/)).toBeVisible();
 });
 
-test("기준선을 잡으면 요약 HTML 에도 실린다", async ({ page }) => {
-  await page.getByRole("button", { name: "기준선" }).click();
-  await page.getByRole("button", { name: /지금 계획을 기준선으로/ }).click();
+test("기준 계획을 잡으면 요약 HTML 에도 실린다", async ({ page }) => {
+  await page.getByRole("button", { name: "기준 계획" }).click();
+  await page.getByRole("button", { name: /지금 계획을 기준 계획으로/ }).click();
 
   await openExport(page);
   const [download] = await Promise.all([
@@ -350,6 +358,6 @@ test("기준선을 잡으면 요약 HTML 에도 실린다", async ({ page }) => 
   ]);
 
   const html = await readFile((await download.path())!, "utf8");
-  expect(html).toContain("기준선 대비");
-  expect(html).toContain("기준선과 달라진 활동이 없습니다");
+  expect(html).toContain("기준 계획 대비");
+  expect(html).toContain("기준 계획과 달라진 활동이 없습니다");
 });

@@ -1,3 +1,4 @@
+import { ADOPTION_LABEL, STATUS_LABEL, TERM } from "./labels";
 import { describe, expect, it } from "vitest";
 import { coverage } from "./coverage";
 import { addGateCriterion, setAdoption } from "./decisions";
@@ -109,21 +110,31 @@ describe("요약 HTML — 내용", () => {
     expect(html).toContain(EQUIPMENT_INTRO_DOC.project.name);
     expect(html).toContain(EQUIPMENT_INTRO_DOC.project.anchor.start);
     expect(html).toContain("종료");
-    expect(html).toContain("임계경로");
+    expect(html).toContain(TERM.criticalPath);
     expect(html).toContain(`기준일 ${TODAY}`);
   });
 
   it("미결정 항목이 이름과 함께 남는다 — 이 앱의 요지가 종이에서도 살아야 한다", () => {
     const undecided = coverage(EQUIPMENT_INTRO_DOC).rows.filter((r) => r.state === "undecided");
     expect(undecided.length).toBeGreaterThan(0);
-    expect(html).toContain("미결정");
+    expect(html).toContain(ADOPTION_LABEL.undecided);
     for (const row of undecided) expect(html).toContain(row.name);
   });
 
   it("해당없음은 사유까지 적는다 — 사유 없는 제외를 막는 것이 요지다", () => {
     const na = EQUIPMENT_INTRO_DOC.activities.find((a) => a.adoption === "na")!;
-    expect(html).toContain("해당없음");
+    expect(html).toContain(ADOPTION_LABEL.na);
     expect(html).toContain(na.naReason!);
+  });
+
+  it("상태는 화면과 같은 사전으로 부른다 — 화면은 `대기`, 종이는 `예정`이던 때가 있었다", () => {
+    const activityTable = html.slice(html.indexOf("<h2>활동</h2>"), html.indexOf("<h2>점검"));
+    const seen = new Set(EQUIPMENT_INTRO_DOC.activities.filter((a) => a.adoption !== "na").map((a) => a.status));
+    expect(seen.size).toBeGreaterThan(1);
+    for (const status of seen) expect(activityTable).toContain(`<td>${STATUS_LABEL[status]}</td>`);
+    // 옛 사전의 말은 남아 있으면 안 된다
+    expect(activityTable).not.toContain("<td>대기</td>");
+    expect(activityTable).not.toContain("<td>막힘</td>");
   });
 
   it("해당없음 활동은 활동 표에서 빠진다 — 일정에 없는 것을 있는 척하지 않는다", () => {
@@ -187,7 +198,7 @@ describe("요약 HTML — 빈 프로젝트", () => {
   it("활동도 템플릿도 없어도 문서가 나온다", () => {
     expect(out.startsWith("<!doctype html>")).toBe(true);
     expect(out).toContain("아직 활동이 없습니다");
-    expect(out).toContain("템플릿 항목이 없습니다");
+    expect(out).toContain(`${TERM.templateItem}이 없습니다`);
   });
 
   it("게이트가 없으면 게이트 절을 만들지 않는다", () => {
@@ -199,26 +210,26 @@ describe("요약 HTML — 기준선 대비", () => {
   const based = setBaseline(EQUIPMENT_INTRO_DOC, { savedAt: TODAY, label: "계약 시점" });
 
   it("기준선이 없으면 절도 없다", () => {
-    expect(html).not.toContain("<h2>기준선 대비</h2>");
+    expect(html).not.toContain(`<h2>${TERM.baseline} 대비</h2>`);
     expect(html).not.toContain("기준 대비");
   });
 
   it("기준선이 있으면 요약 수치와 절이 함께 붙는다", () => {
     const out = summaryHtml(input(based));
-    expect(out).toContain("<h2>기준선 대비</h2>");
+    expect(out).toContain(`<h2>${TERM.baseline} 대비</h2>`);
     expect(out).toContain("기준 대비");
     expect(out).toContain("계약 시점");
   });
 
   it("막 잡은 기준선은 달라진 것이 없다고 말한다", () => {
     const out = summaryHtml(input(based));
-    expect(out).toContain("기준선과 달라진 활동이 없습니다");
+    expect(out).toContain(`${TERM.baseline}과 달라진 활동이 없습니다`);
   });
 
   it("움직인 줄만 싣는다 — 0일짜리 스물몇 줄이 밀린 줄을 덮으면 안 된다", () => {
     const later = updateActivity(based, "B2", { duration: 25 });
     const out = summaryHtml(input(later));
-    const section = out.slice(out.indexOf("<h2>기준선 대비</h2>"), out.indexOf("<h2>활동</h2>"));
+    const section = out.slice(out.indexOf(`<h2>${TERM.baseline} 대비</h2>`), out.indexOf("<h2>활동</h2>"));
 
     expect(section).toContain("+10일");
     expect(section).toContain("견적 요청·접수");
@@ -230,7 +241,7 @@ describe("요약 HTML — 기준선 대비", () => {
   it("추가·빠짐도 구분해 싣는다", () => {
     const grown = addActivity(based, { phaseId: "P1", name: "감사 대응" }).doc;
     const out = summaryHtml(input(removeActivity(grown, "C2")));
-    const section = out.slice(out.indexOf("<h2>기준선 대비</h2>"), out.indexOf("<h2>활동</h2>"));
+    const section = out.slice(out.indexOf(`<h2>${TERM.baseline} 대비</h2>`), out.indexOf("<h2>활동</h2>"));
     expect(section).toContain("감사 대응");
     expect(section).toContain("추가");
     expect(section).toContain("부대공사 설계");

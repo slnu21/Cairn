@@ -55,12 +55,12 @@ describe("기준선 잡기", () => {
     expect(renameBaseline(doc, "  착수 승인  ").baseline!.label).toBe("착수 승인");
     expect(renameBaseline(doc, "   ").baseline!.label).toBeUndefined();
     expect(clearBaseline(doc).baseline).toBeUndefined();
-    expect(() => clearBaseline(EQUIPMENT_INTRO_DOC)).toThrow(/기준선이 없다/);
+    expect(() => clearBaseline(EQUIPMENT_INTRO_DOC)).toThrow(/기준 계획이 없다/);
   });
 
   it("일정에 들어간 활동이 없으면 거절한다", () => {
     const blank = blankProject({ name: "빈 프로젝트", start: "2026-09-07" });
-    expect(() => setBaseline(blank, { savedAt: SAVED_AT })).toThrow(/기준선이 없다|활동이 없다/);
+    expect(() => setBaseline(blank, { savedAt: SAVED_AT })).toThrow(/기준 계획이 없다|활동이 없다/);
   });
 
   it("기준일이 날짜가 아니면 거절한다", () => {

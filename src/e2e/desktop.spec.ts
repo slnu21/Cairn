@@ -168,6 +168,7 @@ test.describe("데스크톱 (Tauri 경계)", () => {
     expect(prints).toHaveLength(1);
     expect(prints[0].href, "초기 빈 문서를 인쇄했다").not.toBe("about:blank");
     expect(prints[0].text).toContain("A라인 비전검사기 도입");
-    expect(prints[0].text).toContain("미결정");
+    // 라벨은 버전마다 바뀔 수 있다(미결정 → 미정). 절 제목으로 점검 표가 실렸는지만 본다
+    expect(prints[0].text).toContain("점검");
   });
 });

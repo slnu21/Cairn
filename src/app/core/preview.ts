@@ -11,6 +11,7 @@
 import { durationBetween, nextWorkday, workdaySlack } from "./calendar";
 import { addDays, compareDates, type PlainDate } from "./date";
 import { DecisionError } from "./decisions";
+import { KIND_LABEL, TERM } from "./labels";
 import { calendarOf, type CairnDoc } from "./doc";
 import { updateActivity } from "./edit";
 import { schedule, type ScheduleOptions, type ScheduleResult } from "./schedule";
@@ -192,7 +193,7 @@ export function previewResize(
   }
   // 마일스톤은 기간이 0이다. 끝을 끌 수 있게 두면 종류와 기간이 어긋난다.
   if (activity.kind === "milestone") {
-    throw new DecisionError("마일스톤은 기간을 조절할 수 없다 — 종류를 작업으로 바꿀 것");
+    throw new DecisionError(`마일스톤은 기간을 조절할 수 없다 — 종류를 ${KIND_LABEL.task}으로 바꿀 것`);
   }
 
   const to = duration;
@@ -210,8 +211,8 @@ function describeRipple(preview: PreviewDiff, parts: string[]): string {
   if (preview.shifted.length > 0) parts.push(`${preview.shifted.length}건이 따라 움직인다`);
   if (preview.finishDelta > 0) parts.push(`종료 ${preview.finishDelta}일 밀림`);
   else if (preview.finishDelta < 0) parts.push(`종료 ${-preview.finishDelta}일 당김`);
-  if (preview.newlyOverdue.length > 0) parts.push(`목표일 초과 ${preview.newlyOverdue.length}건`);
-  else if (preview.newlyCritical.length > 0) parts.push(`새 임계경로 ${preview.newlyCritical.length}건`);
+  if (preview.newlyOverdue.length > 0) parts.push(`${TERM.deadline} 초과 ${preview.newlyOverdue.length}건`);
+  else if (preview.newlyCritical.length > 0) parts.push(`새 ${TERM.criticalPath} ${preview.newlyCritical.length}건`);
   if (parts.length === 0) parts.push(preview.changed ? "따라 움직이는 활동 없음" : "변화 없음");
   return parts.join(" · ");
 }
