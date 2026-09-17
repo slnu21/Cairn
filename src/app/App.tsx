@@ -99,6 +99,8 @@ export function App() {
   const [view, setView] = useState<ViewId>("flow");
   const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** 방금 만든 활동 — 인스펙터가 이름 칸에 포커스를 주고 나면 비운다. */
+  const [focusNameFor, setFocusNameFor] = useState<string | null>(null);
   const [showUndecided, setShowUndecided] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
@@ -262,19 +264,24 @@ export function App() {
     setNote({ kind: "ok", text: "새 프로젝트를 만들었습니다. 저장하면 파일 하나로 남습니다." });
   };
 
-  /** 새 활동은 지금 보고 있는 단계(선택한 활동의 단계, 없으면 첫 단계)에 넣는다. */
+  /**
+   * 새 활동은 **선택한 활동의 뒤에 이어서**(같은 단계, FS) 만든다. 실무에서 활동은 대개 앞 활동 뒤에
+   * 붙는다 — 만들고 나서 선행을 따로 고르게 하면 두 번 일이다. 고른 것이 없으면 첫 단계에 홀로.
+   * 이름은 바로 적게 인스펙터의 이름 칸에 포커스를 준다.
+   */
   const addHere = () => {
-    const phaseId =
-      doc.activities.find((a) => a.id === selectedId)?.phaseId ??
-      [...doc.phases].sort((a, b) => a.order - b.order)[0]?.id;
+    const selected = doc.activities.find((a) => a.id === selectedId);
+    const phaseId = selected?.phaseId ?? [...doc.phases].sort((a, b) => a.order - b.order)[0]?.id;
     if (!phaseId) {
       setNote({ kind: "bad", text: "단계가 없습니다. 점검 탭에서 단계를 먼저 만드세요." });
       return;
     }
     try {
-      const { doc: next, id } = addActivity(doc, { phaseId, name: "새 활동" });
+      const { doc: next, id } = addActivity(doc, { phaseId, name: "새 활동", after: selected?.id });
       edit(next);
       setSelectedId(id);
+      setFocusNameFor(id);
+      if (selected) setNote({ kind: "ok", text: `'${selected.name}' 뒤에 새 활동을 이었습니다 — 이름을 적으세요` });
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
     }
@@ -796,6 +803,8 @@ export function App() {
               canLinkFiles={adapter.canLinkFiles}
               onPickFilePath={() => adapter.pickAnyFile()}
               onOpenFilePath={(path) => adapter.openExternally(path)}
+              focusNameFor={focusNameFor}
+              onNameFocused={() => setFocusNameFor(null)}
             />
           </div>
         )}
@@ -819,6 +828,8 @@ export function App() {
               canLinkFiles={adapter.canLinkFiles}
               onPickFilePath={() => adapter.pickAnyFile()}
               onOpenFilePath={(path) => adapter.openExternally(path)}
+              focusNameFor={focusNameFor}
+              onNameFocused={() => setFocusNameFor(null)}
             />
           </div>
         )}

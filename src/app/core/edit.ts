@@ -42,6 +42,11 @@ export interface NewActivityInput {
   basis?: DurationBasis;
   owner?: string;
   party?: string;
+  /**
+   * 이 활동의 **뒤에** 잇는다(FS). 실무에서 활동은 대개 앞 활동 뒤에 붙는다 — 만들고 나서
+   * 선행을 따로 고르게 하면 두 번 일이고, 그 사이 새 활동은 착수일에 홀로 떠 있다.
+   */
+  after?: string;
 }
 
 export function addActivity(doc: CairnDoc, input: NewActivityInput): { doc: CairnDoc; id: string } {
@@ -50,6 +55,9 @@ export function addActivity(doc: CairnDoc, input: NewActivityInput): { doc: Cair
   }
   const name = input.name.trim();
   if (!name) throw new DecisionError("활동 이름이 비어 있다");
+  if (input.after !== undefined && !doc.activities.some((a) => a.id === input.after)) {
+    throw new DecisionError(`활동을 찾을 수 없다: ${input.after}`);
+  }
 
   const activity: Activity = {
     id: nextActivityId(doc, "A"),
@@ -65,7 +73,12 @@ export function addActivity(doc: CairnDoc, input: NewActivityInput): { doc: Cair
   if (input.owner?.trim()) activity.owner = input.owner.trim();
   if (input.party?.trim()) activity.party = input.party.trim();
 
-  return { doc: { ...doc, activities: [...doc.activities, activity] }, id: activity.id };
+  const added = { ...doc, activities: [...doc.activities, activity] };
+  // 새 노드로 들어오는 연결 하나는 순환을 만들 수 없다 — 그래도 규칙은 addLink 한 곳에 둔다
+  return {
+    doc: input.after === undefined ? added : addLink(added, { from: input.after, to: activity.id }),
+    id: activity.id,
+  };
 }
 
 /**
