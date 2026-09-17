@@ -8,6 +8,8 @@
 import { useEffect, useState } from "react";
 import { todayLocal, type PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
+import { KR_FIVE_DAY } from "../../core/calendar";
+import { KR_HOLIDAY_YEARS, krHolidayDates } from "../../core/holidays/kr";
 import { blankProject, instantiateProject, type ProjectTemplate } from "../../core/template";
 import { ADOPTION_LABEL, TERM } from "../../core/labels";
 import { BUILT_IN_TEMPLATES } from "../../core/templates";
@@ -48,6 +50,8 @@ export function NewProjectDialog({
   const [code, setCode] = useState("");
   const [owner, setOwner] = useState("");
   const [start, setStart] = useState<PlainDate>(todayLocal());
+  /** 기본 켬 — 한국 프로젝트에서 공휴일 없는 캘린더는 틀린 캘린더다. 점검 탭에서 언제든 고친다. */
+  const [withHolidays, setWithHolidays] = useState(true);
 
   useEffect(() => {
     if (!open) return;
@@ -55,6 +59,7 @@ export function NewProjectDialog({
     setCode("");
     setOwner("");
     setStart(todayLocal());
+    setWithHolidays(true);
     setTemplateId(templates[0]?.id ?? BLANK);
     // templates 는 렌더마다 새 배열이라 의존성에 넣지 않는다 — 열릴 때 한 번이면 된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +81,10 @@ export function NewProjectDialog({
 
   const create = () => {
     if (!trimmed) return;
-    const head = { name: trimmed, start, code: code.trim() || undefined, owner: owner.trim() || undefined };
+    const calendar = withHolidays
+      ? { ...KR_FIVE_DAY, holidays: krHolidayDates(KR_HOLIDAY_YEARS, KR_FIVE_DAY.weekMask) }
+      : KR_FIVE_DAY;
+    const head = { name: trimmed, start, code: code.trim() || undefined, owner: owner.trim() || undefined, calendar };
     onCreate(selected ? instantiateProject(selected, head) : blankProject(head));
   };
 
@@ -175,6 +183,11 @@ export function NewProjectDialog({
                 <input value={owner} placeholder="예: 김OO" onChange={(e) => setOwner(e.target.value)} style={input} />
               </label>
             </div>
+
+            <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+              <input type="checkbox" checked={withHolidays} onChange={(e) => setWithHolidays(e.target.checked)} />
+              한국 공휴일 {KR_HOLIDAY_YEARS.join("·")} 넣기 <small style={{ color: T.ink3 }}>(주5일 · 점검 탭에서 고칩니다)</small>
+            </label>
 
             {selected && (
               <div style={{ fontSize: 12, color: T.ink2, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 10 }}>
