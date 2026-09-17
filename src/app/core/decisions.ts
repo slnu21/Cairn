@@ -97,6 +97,10 @@ export function instantiateTemplateItem(
     templateItemId: item.id,
   };
   if (options.adoption === "na") activity.naReason = reason;
+  // 표준이 아는 산출물은 체크리스트로 깔린다 — 새 프로젝트를 만들 때(`instantiateProject`)와 같은 규칙
+  if (item.deliverables?.length) {
+    activity.deliverables = item.deliverables.map((name) => ({ name, done: false }));
+  }
 
   return { ...doc, activities: [...doc.activities, activity] };
 }

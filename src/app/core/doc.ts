@@ -11,7 +11,7 @@
 import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /**
  * 활동의 종류.
@@ -54,6 +54,15 @@ export interface TemplateItem {
   phaseId: string;
   name: string;
   requirement: TemplateRequirement;
+  /**
+   * 조건부 항목이 **언제** 해당하는지(v5). "해외 조달 시" 처럼. 없으면 담당자 머릿속에만 있어
+   * 결정하는 사람이 매번 다시 묻는다.
+   */
+  condition?: string;
+  /** 이 항목을 챙기는 요령(v5). "검수 기준은 계약 전에 적는다" — 표준이 들고 다니는 지식. */
+  guidance?: string;
+  /** 이 항목에서 나와야 할 산출물(v5). 활동을 만들 때 체크리스트로 깔린다. */
+  deliverables?: string[];
 }
 
 const REQUIREMENTS: readonly TemplateRequirement[] = ["required", "recommended", "conditional"];
@@ -230,6 +239,9 @@ const MIGRATIONS: Record<number, Migration> = {
   // 저장해 조용히 지운다.** 버전을 올려 두면 옛 앱이 "앱을 업데이트할 것"이라며 거절한다 —
   // 못 여는 것이 모르고 지우는 것보다 낫다.
   3: (doc) => doc,
+  // v4 → v5: 표준 항목에 조건·요령·산출물(`condition`·`guidance`·`deliverables`)이 생겼다.
+  // 역시 선택 필드고, 역시 옛 앱이 모른 채 저장해 지우지 않게 버전을 올린다.
+  4: (doc) => doc,
   2: (doc) => {
     const gated = new Set(
       ((doc.gates as Gate[] | undefined) ?? []).map((g) => g.activityId),
@@ -328,6 +340,23 @@ export function validate(raw: unknown): CairnDoc {
     }
     if (!REQUIREMENTS.includes(item.requirement)) {
       problems.push(`템플릿 항목 '${item.id}'의 requirement가 잘못됐다: ${item.requirement}`);
+    }
+    for (const key of ["condition", "guidance"] as const) {
+      if (item[key] !== undefined && typeof item[key] !== "string") {
+        problems.push(`템플릿 항목 '${item.id}'의 ${key}가 문자열이 아니다`);
+      }
+    }
+    if (item.deliverables !== undefined) {
+      if (!Array.isArray(item.deliverables)) {
+        problems.push(`템플릿 항목 '${item.id}'의 deliverables가 배열이 아니다`);
+      } else {
+        const names = new Set<string>();
+        for (const d of item.deliverables) {
+          if (typeof d !== "string" || !d.trim()) problems.push(`템플릿 항목 '${item.id}'의 산출물 이름이 비어 있다`);
+          else if (names.has(d)) problems.push(`템플릿 항목 '${item.id}'의 산출물이 중복이다: ${d}`);
+          names.add(d);
+        }
+      }
     }
   }
 

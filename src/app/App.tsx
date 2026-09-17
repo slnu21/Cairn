@@ -25,6 +25,7 @@ import {
 import { ADOPTION_LABEL, TERM, VIEW_LABEL } from "./core/labels";
 import { schedule } from "./core/schedule";
 import { toProjectTemplate, type ProjectTemplate } from "./core/template";
+import { BUILT_IN_TEMPLATES } from "./core/templates";
 import {
   APP_DATA,
   fileAdapter,
@@ -929,6 +930,7 @@ export function App() {
             doc={doc}
             template={doc.template}
             coverage={cov}
+            templates={[...library, ...BUILT_IN_TEMPLATES]}
             onChange={edit}
             onSelect={(id) => {
               setSelectedId(id);

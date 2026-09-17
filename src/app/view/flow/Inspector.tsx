@@ -30,6 +30,7 @@ import {
   addDeliverable,
   addFileRef,
   addLink,
+  promoteActivity,
   removeActivity,
   removeDeliverable,
   removeFileRef,
@@ -300,9 +301,22 @@ export function Inspector({
         onCommit={(name) => apply(() => updateActivity(doc, activity.id, { name }))}
         style={{ ...input, fontSize: 15, fontWeight: 600, padding: "5px 8px", marginBottom: 4, letterSpacing: "-0.015em" }}
       />
-      <div style={{ fontSize: 11.5, color: T.ink3, marginBottom: 12, display: "flex", gap: 8 }}>
+      <div style={{ fontSize: 11.5, color: T.ink3, marginBottom: 12, display: "flex", gap: 8, alignItems: "center" }}>
         <span>{activity.id}</span>
-        {linked && <span>{TERM.templateItem}</span>}
+        {linked ? (
+          <span>{TERM.templateItem}</span>
+        ) : (
+          <>
+            <span>프로젝트 고유 활동</span>
+            <button
+              onClick={() => apply(() => promoteActivity(doc, activity.id).doc)}
+              title="다음 프로젝트에서도 챙겨야 할 일이면 표준 항목으로 올립니다 — 템플릿으로 저장할 때 들어갑니다"
+              style={{ ...smallButton, marginLeft: "auto", fontSize: 11 }}
+            >
+              {TERM.templateItem}으로 올리기
+            </button>
+          </>
+        )}
       </div>
 
       {/* 인스펙터는 세로로 길어서 아래쪽(파일·메모)에서 누른 오류가 위에 뜨면 화면 밖이다.
@@ -521,6 +535,18 @@ export function Inspector({
           {activity.adoption === "na" && activity.naReason && (
             <p style={{ margin: "6px 0 0", fontSize: 12, color: T.ink2 }}>{activity.naReason}</p>
           )}
+          {(() => {
+            // 표준이 들고 다니는 지식 — 조건·요령. 결정하는 자리에서 보여야 뜻이 있다
+            const item = doc.template.find((t) => t.id === activity.templateItemId);
+            if (!item?.condition && !item?.guidance) return null;
+            return (
+              <p style={{ margin: "6px 0 0", fontSize: 11.5, color: T.ink3, lineHeight: 1.5 }}>
+                {item.condition && <span>조건: {item.condition}</span>}
+                {item.condition && item.guidance && <br />}
+                {item.guidance && <span>요령: {item.guidance}</span>}
+              </p>
+            );
+          })()}
         </>
       )}
 

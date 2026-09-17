@@ -190,3 +190,38 @@ describe("validate — 산출물과 파일", () => {
     expect(() => validate(doc)).not.toThrow();
   });
 });
+
+describe("v4 → v5 마이그레이션 — 표준 항목의 조건·요령·산출물", () => {
+  it("v4 문서는 그대로 열리고 v5 가 된다 — 선택 필드라 붙일 것이 없다", () => {
+    const v4 = { ...clone(EQUIPMENT_INTRO_DOC), schemaVersion: 4 };
+    const doc = migrate(v4);
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(5);
+    expect(doc.template.every((t) => t.condition === undefined && t.deliverables === undefined)).toBe(true);
+  });
+
+  it("v5 필드가 든 문서를 v4 앱이 열면 거절하는 쪽이 맞다 — 여기서는 우리가 v5 를 읽는지만 본다", () => {
+    const d = clone(EQUIPMENT_INTRO_DOC) as Record<string, any>;
+    d.schemaVersion = 5;
+    d.template[0].condition = "고압 설비일 때";
+    d.template[0].guidance = "검사 기관에 미리 연락";
+    d.template[0].deliverables = ["검사 성적서"];
+    const doc = migrate(d);
+    expect(doc.template[0]).toMatchObject({ condition: "고압 설비일 때", deliverables: ["검사 성적서"] });
+  });
+
+  it("산출물 중복·빈 이름, 문자열 아닌 조건을 잡는다", () => {
+    const d = clone(EQUIPMENT_INTRO_DOC) as Record<string, any>;
+    d.template[0].deliverables = ["a", "a", " "];
+    d.template[1].condition = 3;
+    expect(() => validate(d)).toThrow(DocError);
+    try {
+      validate(d);
+    } catch (e) {
+      const problems = (e as DocError).problems;
+      expect(problems.some((p) => p.includes("산출물이 중복"))).toBe(true);
+      expect(problems.some((p) => p.includes("산출물 이름이 비어"))).toBe(true);
+      expect(problems.some((p) => p.includes("condition가 문자열이 아니다"))).toBe(true);
+    }
+  });
+});

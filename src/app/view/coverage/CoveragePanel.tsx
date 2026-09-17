@@ -27,7 +27,9 @@ import {
   updateTemplateItem,
 } from "../../core/edit";
 import { DraftInput } from "../DraftInput";
+import type { ProjectTemplate } from "../../core/template";
 import { CalendarCard } from "./CalendarCard";
+import { TemplateSyncBanner } from "./TemplateSyncBanner";
 import { T } from "../theme";
 
 export interface CoveragePanelProps {
@@ -37,6 +39,8 @@ export interface CoveragePanelProps {
   /** `mergeKey` 를 주면 같은 칸을 이어 고치는 동안 되돌리기 한 걸음으로 합쳐진다. */
   onChange: (next: CairnDoc, mergeKey?: string) => void;
   onSelect: (activityId: string) => void;
+  /** 표준 개정을 견줄 템플릿들(보관함 + 내장). 문서의 `templateRef.id` 로 찾는다. */
+  templates?: readonly ProjectTemplate[];
 }
 
 const cell: React.CSSProperties = {
@@ -105,7 +109,7 @@ const choice = (active: boolean): React.CSSProperties => ({
   cursor: "pointer",
 });
 
-export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: CoveragePanelProps) {
+export function CoveragePanel({ doc, template, coverage, onChange, onSelect, templates = [] }: CoveragePanelProps) {
   const [asking, setAsking] = useState<{ templateItemId: string; reason: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -175,6 +179,8 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
         </div>
       )}
 
+      <TemplateSyncBanner doc={doc} templates={templates} apply={apply} choice={choice} />
+
       <div style={{ background: T.surface, border: `1px solid ${T.rule}`, borderRadius: 7, marginBottom: 18 }}>
         <div style={{ display: "flex", gap: 26, padding: "13px 16px", borderBottom: `1px solid ${T.ruleSoft}`, alignItems: "baseline" }}>
           <span>
@@ -192,7 +198,9 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
             <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.undecided}</span>
           </span>
           <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>
-            {doc.project.templateRef ? `템플릿 ${doc.project.templateRef.id} v${doc.project.templateRef.version} · ` : ""}
+            {doc.project.templateRef
+              ? `템플릿 ${templates.find((t) => t.id === doc.project.templateRef!.id)?.name ?? doc.project.templateRef.id} v${doc.project.templateRef.version} · `
+              : ""}
             {TERM.templateItem} {coverage.total}개
           </span>
           <button
@@ -268,6 +276,45 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                         {!row.instantiated && (
                           <span style={{ color: T.ink3, fontSize: 11, marginLeft: 7 }}>프로젝트에 없음</span>
                         )}
+                        {/* 표준이 들고 다니는 지식 — 요령·산출물. 조건은 요구 수준 칸에 */}
+                        {editing ? (
+                          <span style={{ display: "grid", gap: 3, marginTop: 4 }}>
+                            <DraftInput
+                              value={templateById.get(row.templateItemId)?.guidance ?? ""}
+                              allowEmpty
+                              placeholder="요령 — 이 항목을 챙기는 법 한 줄"
+                              aria-label={`${row.name} 요령`}
+                              onCommit={(guidance) => apply(() => updateTemplateItem(doc, row.templateItemId, { guidance }))}
+                              style={{ ...itemName, fontSize: 11.5, color: T.ink2 }}
+                            />
+                            <DraftInput
+                              value={(templateById.get(row.templateItemId)?.deliverables ?? []).join(", ")}
+                              allowEmpty
+                              placeholder="산출물 — 쉼표로 구분 (활동의 체크리스트로 깔립니다)"
+                              aria-label={`${row.name} 산출물`}
+                              onCommit={(text) =>
+                                apply(() =>
+                                  updateTemplateItem(doc, row.templateItemId, {
+                                    deliverables: text.split(",").map((d) => d.trim()).filter(Boolean),
+                                  }),
+                                )
+                              }
+                              style={{ ...itemName, fontSize: 11.5, color: T.ink2 }}
+                            />
+                          </span>
+                        ) : (
+                          (() => {
+                            const item = templateById.get(row.templateItemId);
+                            if (!item?.guidance && !item?.deliverables?.length) return null;
+                            return (
+                              <span style={{ display: "block", color: T.ink3, fontSize: 11.5, marginTop: 2 }}>
+                                {item.guidance}
+                                {item.guidance && item.deliverables?.length ? " · " : ""}
+                                {item.deliverables?.length ? `산출물 ${item.deliverables.join(" · ")}` : ""}
+                              </span>
+                            );
+                          })()
+                        )}
                       </td>
 
                       <td style={cell}>
@@ -319,7 +366,22 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                             ))}
                           </span>
                         ) : (
-                          REQUIREMENT_LABEL[row.requirement]
+                          <>
+                            {REQUIREMENT_LABEL[row.requirement]}
+                            {templateById.get(row.templateItemId)?.condition && (
+                              <span style={{ display: "block", color: T.ink3 }}>{templateById.get(row.templateItemId)!.condition}</span>
+                            )}
+                          </>
+                        )}
+                        {editing && row.requirement === "conditional" && (
+                          <DraftInput
+                            value={templateById.get(row.templateItemId)?.condition ?? ""}
+                            allowEmpty
+                            placeholder="언제 해당하나 — 예: 해외 조달 시"
+                            aria-label={`${row.name} 조건`}
+                            onCommit={(condition) => apply(() => updateTemplateItem(doc, row.templateItemId, { condition }))}
+                            style={{ ...itemName, fontSize: 11.5, color: T.ink2, marginTop: 4 }}
+                          />
                         )}
                       </td>
 

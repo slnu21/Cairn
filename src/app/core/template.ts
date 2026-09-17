@@ -36,6 +36,12 @@ export interface TemplateItemSpec {
   notes?: string;
   /** 있으면 이 항목이 게이트가 된다. 각 문자열이 필수 통과 조건. */
   gate?: string[];
+  /** 조건부 항목이 언제 해당하는지(v5). */
+  condition?: string;
+  /** 챙기는 요령(v5). */
+  guidance?: string;
+  /** 이 항목에서 나와야 할 산출물(v5). 활동의 체크리스트로 깔린다. */
+  deliverables?: string[];
 }
 
 export interface TemplateLinkSpec {
@@ -65,14 +71,18 @@ export interface NewProjectOptions {
   calendar?: WorkCalendar;
 }
 
-/** 문서에 저장할 형태로 줄인다 — 커버리지 판정에 필요한 네 가지만. */
+/**
+ * 문서에 저장할 형태로 줄인다 — 커버리지 판정에 필요한 네 가지 + 표준이 들고 다니는 지식(조건·요령·산출물).
+ * 기본 소요·담당·게이트 조건은 활동에 깔리므로 여기 두 번 담지 않는다.
+ */
 export function templateItems(template: ProjectTemplate): TemplateItem[] {
-  return template.items.map(({ id, phaseId, name, requirement }) => ({
-    id,
-    phaseId,
-    name,
-    requirement,
-  }));
+  return template.items.map((spec) => {
+    const item: TemplateItem = { id: spec.id, phaseId: spec.phaseId, name: spec.name, requirement: spec.requirement };
+    if (spec.condition?.trim()) item.condition = spec.condition.trim();
+    if (spec.guidance?.trim()) item.guidance = spec.guidance.trim();
+    if (spec.deliverables?.length) item.deliverables = [...new Set(spec.deliverables.map((d) => d.trim()).filter(Boolean))];
+    return item;
+  });
 }
 
 /**
@@ -104,6 +114,9 @@ export function instantiateProject(
     if (item.owner) activity.owner = item.owner;
     if (item.party) activity.party = item.party;
     if (item.notes) activity.notes = item.notes;
+    // 표준이 아는 산출물은 활동의 체크리스트로 깔린다 — 매번 다시 적지 않는다
+    const deliverables = [...new Set((item.deliverables ?? []).map((d) => d.trim()).filter(Boolean))];
+    if (deliverables.length > 0) activity.deliverables = deliverables.map((name) => ({ name, done: false }));
     return activity;
   });
 
@@ -198,6 +211,12 @@ export function toProjectTemplate(doc: CairnDoc, meta: TemplateMeta): ProjectTem
     if (activity?.party) spec.party = activity.party;
     const gate = activity ? gateByActivity.get(activity.id) : undefined;
     if (gate) spec.gate = gate.criteria.filter((c) => c.required).map((c) => c.text);
+    // 산출물은 활동의 체크리스트에서 — 이번 프로젝트에서 실제로 챙긴 것이 표준이 된다.
+    // 활동이 없으면(미정·프로젝트에 없음) 표준 항목이 들고 있던 것을 그대로.
+    const deliverables = activity?.deliverables?.map((d) => d.name) ?? item.deliverables;
+    if (deliverables?.length) spec.deliverables = [...deliverables];
+    if (item.condition) spec.condition = item.condition;
+    if (item.guidance) spec.guidance = item.guidance;
     return spec;
   });
 
