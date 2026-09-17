@@ -9,7 +9,7 @@
  */
 
 import { captureBaseline, type CaptureOptions } from "./baseline";
-import type { DurationBasis } from "./calendar";
+import type { DurationBasis, WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 import { DecisionError, nextActivityId } from "./decisions";
 import type {
@@ -669,4 +669,61 @@ export function updateProject(
     }
   }
   return { ...doc, project };
+}
+
+// ── 캘린더 ──────────────────────────────────────────────────────────────────
+
+export interface CalendarPatch {
+  /** 7자. 월=0 … 일=6. `'1'` 이 근무일. */
+  weekMask?: string;
+  /** 통째로 바꾼다. 더하고 빼는 것은 `addHolidays`·`removeHoliday`. */
+  holidays?: PlainDate[];
+}
+
+/**
+ * 프로젝트 캘린더를 고친다. **새 객체를 만든다** — `calendar.ts` 가 휴일 조회를 `WeakMap` 으로
+ * 메모하므로 제자리에서 고치면 캐시가 어긋난다. `KR_FIVE_DAY` 상수를 여러 문서가 같이 가리키고
+ * 있기도 하다.
+ *
+ * 휴일은 중복을 없애고 날짜순으로 둔다 — 저장 파일에서 사람이 읽는 목록이다.
+ */
+export function updateCalendar(doc: CairnDoc, patch: CalendarPatch): CairnDoc {
+  const id = doc.project.calendarId;
+  const current = doc.calendars.find((c) => c.id === id);
+  if (!current) throw new DecisionError(`프로젝트 캘린더를 찾을 수 없다: ${id}`);
+
+  if (patch.weekMask !== undefined) {
+    if (!/^[01]{7}$/.test(patch.weekMask)) {
+      throw new DecisionError(`주간 패턴은 0/1 7자여야 한다: ${patch.weekMask}`);
+    }
+    if (!patch.weekMask.includes("1")) throw new DecisionError("근무일이 하루도 없는 주간 패턴이다");
+  }
+  let holidays = current.holidays;
+  if (patch.holidays !== undefined) {
+    for (const h of patch.holidays) {
+      if (!isPlainDate(h)) throw new DecisionError(`휴일이 날짜가 아니다: ${h}`);
+    }
+    holidays = [...new Set(patch.holidays)].sort();
+  }
+
+  const next: WorkCalendar = {
+    id,
+    weekMask: patch.weekMask ?? current.weekMask,
+    holidays,
+  };
+  return { ...doc, calendars: doc.calendars.map((c) => (c.id === id ? next : c)) };
+}
+
+/** 휴일을 더한다. 이미 있는 날은 조용히 넘긴다 — 공휴일 표를 두 번 넣어도 두 배가 되지 않는다. */
+export function addHolidays(doc: CairnDoc, dates: readonly PlainDate[]): CairnDoc {
+  const current = doc.calendars.find((c) => c.id === doc.project.calendarId);
+  if (!current) throw new DecisionError(`프로젝트 캘린더를 찾을 수 없다: ${doc.project.calendarId}`);
+  return updateCalendar(doc, { holidays: [...current.holidays, ...dates] });
+}
+
+export function removeHoliday(doc: CairnDoc, date: PlainDate): CairnDoc {
+  const current = doc.calendars.find((c) => c.id === doc.project.calendarId);
+  if (!current) throw new DecisionError(`프로젝트 캘린더를 찾을 수 없다: ${doc.project.calendarId}`);
+  if (!current.holidays.includes(date)) throw new DecisionError(`휴일 목록에 없는 날이다: ${date}`);
+  return updateCalendar(doc, { holidays: current.holidays.filter((h) => h !== date) });
 }

@@ -27,6 +27,7 @@ import {
   updateTemplateItem,
 } from "../../core/edit";
 import { DraftInput } from "../DraftInput";
+import { CalendarCard } from "./CalendarCard";
 import { T } from "../theme";
 
 export interface CoveragePanelProps {
@@ -539,6 +540,8 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
           </button>
         </div>
       </div>
+
+      <CalendarCard doc={doc} apply={apply} choice={choice} />
 
       <h2 style={{ fontSize: 14, margin: "0 0 4px", letterSpacing: "-0.015em" }}>게이트</h2>
       <p style={{ color: T.ink2, fontSize: 12.5, maxWidth: 800, margin: "0 0 12px" }}>

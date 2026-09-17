@@ -163,6 +163,33 @@ test("새 프로젝트에 코드·담당자를 적으면 머리에 보인다", a
   await expect(page.getByLabel("프로젝트 이름")).toHaveValue("C라인 검사기");
   await expect(page.getByLabel("프로젝트 코드")).toHaveValue("EQ-2026-100");
   await expect(page.getByLabel("프로젝트 담당자")).toHaveValue("박PM");
+
+  // 새 프로젝트는 한국 공휴일을 들고 시작한다 — 넣을 것이 없어 버튼이 꺼져 있다
+  await tab(page, "점검").click();
+  await expect(page.getByRole("button", { name: /한국 공휴일 .* 넣기/ })).toBeDisabled();
+  await expect(page.getByText(/^휴일 \d+일$/)).not.toHaveText("휴일 0일");
+});
+
+/**
+ * 캘린더. 휴일은 v0.1 부터 스키마에 있었지만 채울 UI 가 없었다 — 연휴를 근무일로 세는 것은
+ * 조용히 낙관적인 일정이라 화면에서 잡히지 않는다. 공휴일을 넣으면 종료 예정이 실제로 미뤄지는지 본다.
+ */
+test("한국 공휴일을 넣으면 종료 예정이 밀린다", async ({ page }) => {
+  const finish = page.getByText(/^종료 예정 \d{4}-\d{2}-\d{2}$/);
+  const before = (await finish.innerText()).slice(-10);
+
+  await tab(page, "점검").click();
+  const fill = page.getByRole("button", { name: /한국 공휴일 .* 넣기/ });
+  await expect(fill).toBeEnabled();
+  await fill.click();
+  await expect(fill).toBeDisabled(); // 두 번 넣을 것이 없다
+
+  const after = (await finish.innerText()).slice(-10);
+  expect(after > before, `${before} → ${after}`).toBe(true);
+
+  // 휴일 하나를 빼면 되돌아가는 방향이다
+  await page.getByRole("button", { name: "휴일 2026-12-25 빼기" }).click();
+  await expect(fill).toBeEnabled();
 });
 
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {

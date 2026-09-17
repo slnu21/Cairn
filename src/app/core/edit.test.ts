@@ -589,3 +589,41 @@ describe("템플릿 항목 삭제", () => {
     expect(doc.activities.find((a) => a.id === "A5")!.templateItemId).toBe("spec");
   });
 });
+
+describe("캘린더", () => {
+  it("휴일을 더하면 근무일 일정이 밀리고, 캘린더는 새 객체다", async () => {
+    const { addHolidays, removeHoliday, updateCalendar } = await import("./edit");
+    const before = schedule(doc);
+    // 견적 요청·접수(B2)는 9/7 착수 15근무일. 그 안의 평일 하나를 휴일로
+    const next = addHolidays(doc, ["2026-09-10"]);
+    const after = schedule(next);
+    const original = doc.calendars[0].holidays;
+    expect(next.calendars[0]).not.toBe(doc.calendars[0]);
+    expect(doc.calendars[0].holidays).toBe(original); // 원본은 그대로
+    expect(after.byId["B2"].ef > before.byId["B2"].ef).toBe(true);
+    expect(() => validate(next)).not.toThrow();
+
+    // 두 번 넣어도 하나, 순서는 날짜순
+    const twice = addHolidays(next, ["2026-09-10", "2026-08-03"]);
+    expect(twice.calendars[0].holidays).toEqual([...original, "2026-08-03", "2026-09-10"].sort());
+
+    const removed = removeHoliday(twice, "2026-09-10");
+    expect(removed.calendars[0].holidays).toEqual([...original, "2026-08-03"].sort());
+    expect(() => removeHoliday(removed, "2026-09-10")).toThrow(/없는 날/);
+
+    const sixDay = updateCalendar(doc, { weekMask: "1111110" });
+    expect(schedule(sixDay).projectFinish < before.projectFinish).toBe(true);
+    expect(() => updateCalendar(doc, { weekMask: "0000000" })).toThrow(/하루도 없는/);
+    expect(() => updateCalendar(doc, { weekMask: "11111" })).toThrow(/7자/);
+    expect(() => updateCalendar(doc, { holidays: ["어제"] })).toThrow(/날짜가 아니다/);
+  });
+
+  it("기준 계획은 자기 캘린더를 들고 있어 휴일을 고쳐도 그때의 계산이 유지된다", async () => {
+    const { addHolidays, setBaseline } = await import("./edit");
+    const { compareToBaseline } = await import("./baseline");
+    const frozen = setBaseline(doc, { savedAt: "2026-09-01" });
+    const shifted = addHolidays(frozen, ["2026-09-10"]);
+    const diff = compareToBaseline(shifted, shifted.baseline!, schedule(shifted));
+    expect(diff.finishShift).toBeGreaterThan(0);
+  });
+});
