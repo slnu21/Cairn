@@ -239,6 +239,62 @@ test("보관함 템플릿으로 만든 프로젝트를 다시 템플릿으로 �
   await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
 });
 
+/**
+ * 표준 개정 전파. 보관함의 템플릿과 문서의 표준 항목이 다르면 점검 탭이 말하고, 항목별로 받아들인다.
+ * 추가된 항목은 **미정**으로 들어온다 — 자동으로 적용하면 결정 기록이 거짓이 된다.
+ */
+test("표준과 달라지면 점검 탭이 알리고, 받아들이면 미정으로 들어온다", async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
+  // 지금 프로젝트를 표준 v1 로 — 이 순간 프로젝트는 v1 의 인스턴스
+  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
+  await page.getByRole("dialog").getByPlaceholder("예: 설비 도입 표준").fill("동기화 표준");
+  await page.getByRole("button", { name: "보관함에 저장" }).click();
+  await expect(page.getByText(/'동기화 표준' v1/)).toBeVisible();
+
+  await tab(page, "점검").click();
+  await expect(page.getByRole("status")).toHaveCount(0); // 같은 판이니 배너 없음
+
+  // 문서에서 항목 하나를 기준에서 뺀다 → 표준 쪽에서는 '추가'로 잡힌다
+  await page.getByRole("button", { name: "항목 편집" }).click();
+  await page.getByRole("button", { name: "'백업·복구 절차' 표준 항목 삭제" }).click();
+  await page.getByRole("button", { name: "지웁니다" }).click();
+  await page.getByRole("button", { name: "항목 편집" }).click();
+
+  const banner = page.getByRole("status");
+  await expect(banner).toContainText("동기화 표준");
+  await expect(banner).toContainText("추가 1");
+  await banner.getByRole("button", { name: "보기" }).click();
+  await expect(banner.getByText("백업·복구 절차")).toBeVisible();
+  await banner.getByRole("button", { name: "넣기" }).click();
+
+  // 받아들이면 배너가 사라지고, 항목은 미정·프로젝트에 없음으로 돌아온다
+  await expect(page.getByRole("status")).toHaveCount(0);
+  const row = page.getByRole("row").filter({ hasText: "백업·복구 절차" }).first();
+  await expect(row).toContainText("프로젝트에 없음");
+  await expect(row).toContainText("결정 필요");
+
+  await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
+});
+
+test("프로젝트 고유 활동을 표준 항목으로 올리면 점검 표에 적용으로 나타난다", async ({ page }) => {
+  await select(page, "장비 제작");
+  await page.getByRole("button", { name: "+ 활동 추가" }).click();
+  const name = page.locator("aside input").first();
+  await name.fill("제작 중 사진 기록");
+  await name.press("Enter");
+  await expect(page.locator("aside").getByText("프로젝트 고유 활동")).toBeVisible();
+
+  await page.getByRole("button", { name: "표준 항목으로 올리기" }).click();
+  await expect(page.locator("aside").getByText("표준 항목", { exact: true })).toBeVisible();
+
+  await tab(page, "점검").click();
+  const row = page.getByRole("row").filter({ hasText: "제작 중 사진 기록" }).first();
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: "적용" })).toBeVisible();
+  await expect(row).not.toContainText("결정 필요");
+});
+
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
   await select(page, "예비품 확보 계획");
   await page.getByRole("button", { name: "활동 삭제" }).click();

@@ -34,7 +34,9 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **역산 일정** — 완료 기한에서 거꾸로 계산해 활동마다 착수 기한을 알려줍니다.
 - **여유일 표시** — 며칠까지 늦어도 종료일이 유지되는지 보여줍니다. 임계경로(하루 늦으면 종료일이 하루 밀리는 경로)는 따로 강조합니다.
 - **게이트** — 통과 조건을 다 못 채워도 막지는 않습니다. 대신 미충족 상태가 계속 남습니다.
-- **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 표준 항목을 직접 더하거나 지웁니다. 지금 프로젝트를 템플릿으로 저장할 수도 있습니다.
+- **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 표준 항목(조건·요령·산출물까지)을 직접 고칩니다. 지금 프로젝트를 템플릿으로 저장하면 **보관함**에 남아 다음 프로젝트에 바로 보이고, 프로젝트 고유 활동을 표준 항목으로 올릴 수 있습니다.
+- **표준 개정 전파** — 표준이 바뀌면 그 표준에서 나온 프로젝트의 점검 화면이 다른 항목을 알려 주고, 항목별로 받아들입니다. 추가된 항목은 미정으로 들어옵니다.
+- **캘린더** — 주간 근무 패턴과 휴일. 한국 공휴일(대체공휴일 포함)을 한 번에 넣습니다.
 - **기준 계획** — 지금 계획을 얼려 두고, 그 뒤에 무엇이 얼마나 밀렸는지(추가·빠짐까지) 견줍니다. 날짜가 아니라 입력을 얼려 매번 다시 계산합니다.
 
 ## 개발
@@ -91,7 +93,9 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Backward scheduling** — the latest start date for every activity, derived from the deadline.
 - **Float** — how much slip each activity can absorb (working days); the critical path is called out.
 - **Gates** — unmet criteria never block progress; they stay visible until they are met.
-- **Template editing** — start from five built-in templates, then add or remove standard items right in the checklist view; save any project back out as a template.
+- **Template editing** — start from five built-in templates, then edit standard items (condition, guidance, deliverables) in the checklist view. Saving a project as a template keeps it in a **library** that the new-project dialog always shows; project-specific activities can be promoted to standard items.
+- **Standard propagation** — when a template changes, projects made from it see the differences in the checklist view and accept them item by item. Added items arrive undecided.
+- **Calendar** — weekly pattern and holidays, with Korean public holidays (substitute days included) one click away.
 - **Baseline** — freeze the current plan and compare against it: what slipped, by how many working days, what was added, what dropped out. Inputs are frozen, not dates, so the comparison is recomputed the same way every time.
 
 ## Development

@@ -519,7 +519,7 @@ export function addTemplateItem(
 export function updateTemplateItem(
   doc: CairnDoc,
   id: string,
-  patch: Partial<Pick<TemplateItem, "name" | "phaseId" | "requirement">>,
+  patch: Partial<Pick<TemplateItem, "name" | "phaseId" | "requirement" | "condition" | "guidance" | "deliverables">>,
 ): CairnDoc {
   const item = doc.template.find((t) => t.id === id);
   if (!item) throw new DecisionError(`${TERM.templateItem}을 찾을 수 없다: ${id}`);
@@ -541,11 +541,23 @@ export function updateTemplateItem(
     throw new DecisionError(`이 단계에 같은 이름의 항목이 이미 있다: ${name}`);
   }
 
-  const template = doc.template.map((t) =>
-    t.id === id
-      ? { ...t, name, phaseId, requirement: patch.requirement ?? t.requirement }
-      : t,
-  );
+  const template = doc.template.map((t) => {
+    if (t.id !== id) return t;
+    const next: TemplateItem = { ...t, name, phaseId, requirement: patch.requirement ?? t.requirement };
+    // 조건·요령은 빈 값이면 필드를 지운다 — 저장 파일에 빈 문자열을 남기지 않는다
+    for (const key of ["condition", "guidance"] as const) {
+      if (patch[key] === undefined) continue;
+      const v = patch[key]?.trim();
+      if (v) next[key] = v;
+      else delete next[key];
+    }
+    if (patch.deliverables !== undefined) {
+      const names = [...new Set(patch.deliverables.map((d) => d.trim()).filter(Boolean))];
+      if (names.length > 0) next.deliverables = names;
+      else delete next.deliverables;
+    }
+    return next;
+  });
 
   const activities = doc.activities.map((a) => {
     if (a.templateItemId !== id) return a;
@@ -555,6 +567,39 @@ export function updateTemplateItem(
   });
 
   return { ...doc, template, activities };
+}
+
+/**
+ * 프로젝트 고유 활동을 **표준 항목으로 올린다** — "이번에 배운 것"이 표준이 되는 길.
+ *
+ * 그때그때 추가한 활동은 템플릿에 들어가지 않는다(`toProjectTemplate` 은 표준 항목과 이어진 활동만
+ * 담는다). 그게 맞지만, 다음 프로젝트에서도 챙겨야 할 일이었다면 여기서 한 번 올리면 된다.
+ * 새 표준 항목을 그 활동의 이름·단계로 만들고 활동에 잇는다. 결정은 `적용` 그대로 —
+ * 이미 프로젝트에서 하고 있는 일이다.
+ */
+export function promoteActivity(
+  doc: CairnDoc,
+  activityId: string,
+  options: { requirement?: TemplateRequirement } = {},
+): { doc: CairnDoc; templateItemId: string } {
+  const activity = doc.activities.find((a) => a.id === activityId);
+  if (!activity) throw new DecisionError(`활동을 찾을 수 없다: ${activityId}`);
+  if (activity.templateItemId) {
+    throw new DecisionError(`이미 ${TERM.templateItem}과 이어진 활동이다: ${activity.templateItemId}`);
+  }
+  const { doc: withItem, id } = addTemplateItem(doc, {
+    phaseId: activity.phaseId,
+    name: activity.name,
+    requirement: options.requirement ?? "recommended",
+  });
+  const deliverables = activity.deliverables?.map((d) => d.name);
+  const template = withItem.template.map((t) =>
+    t.id === id && deliverables?.length ? { ...t, deliverables } : t,
+  );
+  const activities = withItem.activities.map((a) =>
+    a.id === activityId ? { ...a, templateItemId: id, adoption: "adopted" as const } : a,
+  );
+  return { doc: { ...withItem, template, activities }, templateItemId: id };
 }
 
 export interface TemplateItemRemoval {
