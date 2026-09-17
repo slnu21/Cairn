@@ -39,7 +39,11 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: BASE_URL,
-    // 개발 중에 이미 띄워 놓은 서버가 있으면 그걸 쓴다.
+    // 숨긴 기능도 e2e 는 계속 지킨다 — 릴리스에서 뺐다고 테스트까지 빼면 다시 꺼낼 때
+    // 아무것도 보장되지 않는다(`view/features.ts`).
+    env: { ...process.env, VITE_CAIRN_EXPORT: "1" },
+    // 개발 중에 이미 띄워 놓은 서버가 있으면 그걸 쓴다. **플래그 없이 띄운 서버면 내보내기
+    // 테스트가 "버튼 없음"으로 실패한다** — 그 서버를 내리거나 `VITE_CAIRN_EXPORT=1` 로 띄울 것.
     reuseExistingServer: true,
     timeout: 60_000,
   },

@@ -36,7 +36,6 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **게이트** — 통과 조건을 다 못 채워도 막지는 않습니다. 대신 미충족 상태가 계속 남습니다.
 - **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 항목을 직접 더하거나 지웁니다. 지금 프로젝트를 템플릿으로 저장할 수도 있습니다.
 - **기준선** — 지금 계획을 얼려 두고, 그 뒤에 무엇이 얼마나 밀렸는지(추가·빠짐까지) 견줍니다. 날짜가 아니라 입력을 얼려 매번 다시 계산합니다.
-- **보고용 내보내기** — 흐름 지도까지 담은 요약 한 장 HTML(오프라인 단일 파일) · 흐름 지도 PNG · 인쇄(PDF).
 
 ## 개발
 
@@ -94,7 +93,6 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Gates** — unmet criteria never block progress; they stay visible until they are met.
 - **Template editing** — start from five built-in templates, then add or remove items right in the coverage view; save any project back out as a template.
 - **Baseline** — freeze the current plan and compare against it: what slipped, by how many working days, what was added, what dropped out. Inputs are frozen, not dates, so the comparison is recomputed the same way every time.
-- **Export** — a single self-contained HTML summary with the flow map inside, the flow map as PNG, and print to PDF.
 
 ## Development
 

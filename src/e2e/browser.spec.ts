@@ -179,6 +179,21 @@ test("템플릿 항목을 더하고 지운다 — 편집은 한 번 눌러야 �
 });
 
 /**
+ * 내보내기 메뉴를 연다.
+ *
+ * 내보내기는 릴리스에서 숨겨져 있고(`view/features.ts`) e2e 만 `VITE_CAIRN_EXPORT=1` 로 켜서 본다.
+ * 플래그 없이 띄운 dev 서버를 재사용하면 버튼이 없다 — "찾지 못했다"로 헤매지 않게 이유를 말한다.
+ */
+async function openExport(page: Page) {
+  const button = page.getByRole("button", { name: "내보내기" });
+  await expect(
+    button,
+    "내보내기 버튼이 없다 — VITE_CAIRN_EXPORT=1 없이 띄운 dev 서버(1420)를 재사용한 것 아닌가",
+  ).toBeVisible();
+  await button.click();
+}
+
+/**
  * 내보내기. 단위 테스트는 `core/export` 가 옳은 문자열을 만든다는 것까지만 말해 준다 —
  * **파일이 실제로 나오는가, 그 파일이 열리는 물건인가**는 브라우저에서만 보인다.
  */
@@ -186,7 +201,7 @@ test("요약을 한 장짜리 HTML 로 내보낸다", async ({ page }) => {
   // 흐름이 아닌 화면에서 부른다 — 지도를 담으려면 잠깐 흐름에 다녀와야 한다
   await page.getByRole("tab", { name: /점검/ }).click();
 
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
@@ -211,7 +226,7 @@ test("요약을 한 장짜리 HTML 로 내보낸다", async ({ page }) => {
 });
 
 test("흐름 지도를 PNG 로 내보낸다", async ({ page }) => {
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: /흐름 지도 PNG 저장/ }).click(),
@@ -236,7 +251,7 @@ test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async ({
   // 그냥 두면 네이티브 대화상자가 떠서 테스트가 멈춘다
   await watchPrint(page);
 
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   await page.getByRole("button", { name: /요약 인쇄/ }).click();
   const prints = await printed(page);
 
@@ -256,7 +271,7 @@ test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async ({
 test("지도는 인쇄에서 가로 한 장에 단독으로 앉는다", async ({ page }, testInfo) => {
   test.skip(testInfo.project.use.headless === false, "page.pdf() 는 헤드리스에서만 된다");
 
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
@@ -291,7 +306,7 @@ test("지도는 인쇄에서 가로 한 장에 단독으로 앉는다", async ({
 
 test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) => {
   const menu = page.getByRole("menu");
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   await expect(menu).toBeVisible();
 
   await page.locator("header").click({ position: { x: 8, y: 8 } });
@@ -328,7 +343,7 @@ test("기준선을 잡으면 요약 HTML 에도 실린다", async ({ page }) => 
   await page.getByRole("button", { name: "기준선" }).click();
   await page.getByRole("button", { name: /지금 계획을 기준선으로/ }).click();
 
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await openExport(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: /요약 HTML 저장/ }).click(),
