@@ -14,7 +14,7 @@
 
 Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·활동·산출물·게이트 조건을 알고 있고, 프로젝트는 그 템플릿의 인스턴스입니다. 그래서 **빠진 것을 사람이 아니라 도구가 압니다.**
 
-핵심 규칙 하나: 템플릿의 모든 항목은 **채택**하거나 **해당없음(사유 필수)**으로 명시해야 합니다. 결정하지 않은 항목은 조용히 사라지지 않고 **미결정**으로 남아 계속 눈에 띕니다.
+핵심 규칙 하나: 템플릿의 모든 표준 항목은 **적용**하거나 **해당없음(사유 필수)**으로 명시해야 합니다. 결정하지 않은 항목은 조용히 사라지지 않고 **미정**으로 남아 계속 눈에 띕니다.
 
 ## 시작하기
 
@@ -29,13 +29,13 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 
 ## 주요 기능
 
-- **시간축 관계 지도** — 가로축이 날짜인 화면에 활동을 놓고 선·후행을 선으로 잇습니다. 흐름과 관계를 한 화면에서 봅니다.
-- **누락 점검** — 템플릿 대비 채택 / 해당없음 / 미결정을 집계합니다.
-- **역산 일정** — 목표일에서 거꾸로 계산해 활동마다 최종 착수일을 알려줍니다.
-- **총여유 표시** — 며칠까지 늦어도 목표일이 유지되는지 보여줍니다. 임계경로는 따로 강조합니다.
+- **흐름도** — 가로축이 날짜인 화면에 활동을 놓고 선·후행을 선으로 잇습니다. 흐름과 관계를 한 화면에서 봅니다.
+- **누락 점검** — 표준 항목 대비 적용 / 해당없음 / 미정을 집계합니다.
+- **역산 일정** — 완료 기한에서 거꾸로 계산해 활동마다 착수 기한을 알려줍니다.
+- **여유일 표시** — 며칠까지 늦어도 종료일이 유지되는지 보여줍니다. 임계경로(하루 늦으면 종료일이 하루 밀리는 경로)는 따로 강조합니다.
 - **게이트** — 통과 조건을 다 못 채워도 막지는 않습니다. 대신 미충족 상태가 계속 남습니다.
-- **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 항목을 직접 더하거나 지웁니다. 지금 프로젝트를 템플릿으로 저장할 수도 있습니다.
-- **기준선** — 지금 계획을 얼려 두고, 그 뒤에 무엇이 얼마나 밀렸는지(추가·빠짐까지) 견줍니다. 날짜가 아니라 입력을 얼려 매번 다시 계산합니다.
+- **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 표준 항목을 직접 더하거나 지웁니다. 지금 프로젝트를 템플릿으로 저장할 수도 있습니다.
+- **기준 계획** — 지금 계획을 얼려 두고, 그 뒤에 무엇이 얼마나 밀렸는지(추가·빠짐까지) 견줍니다. 날짜가 아니라 입력을 얼려 매번 다시 계산합니다.
 
 ## 개발
 
@@ -87,11 +87,11 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 ## Features
 
 - **Time-anchored dependency map** — activities placed on a date axis, linked by predecessor/successor edges.
-- **Coverage check** — adopted / not applicable / undecided, counted against the template.
-- **Backward scheduling** — the latest start date for every activity, derived from the target date.
-- **Total float** — how much slip each activity can absorb; the critical path is called out.
+- **Checklist** — applied / not applicable / undecided, counted against the template's standard items.
+- **Backward scheduling** — the latest start date for every activity, derived from the deadline.
+- **Float** — how much slip each activity can absorb (working days); the critical path is called out.
 - **Gates** — unmet criteria never block progress; they stay visible until they are met.
-- **Template editing** — start from five built-in templates, then add or remove items right in the coverage view; save any project back out as a template.
+- **Template editing** — start from five built-in templates, then add or remove standard items right in the checklist view; save any project back out as a template.
 - **Baseline** — freeze the current plan and compare against it: what slipped, by how many working days, what was added, what dropped out. Inputs are frozen, not dates, so the comparison is recomputed the same way every time.
 
 ## Development

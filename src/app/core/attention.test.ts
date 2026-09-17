@@ -1,3 +1,4 @@
+import { TERM } from "./labels";
 import { describe, expect, it } from "vitest";
 import { attention, type AttentionItem } from "./attention";
 import { coverage } from "./coverage";
@@ -28,7 +29,7 @@ describe("설비 도입 프로젝트 — 착수 직후 (2026-07-06)", () => {
     expect(lead?.activityId).toBe("C1");
     expect(lead?.severity).toBe(2);
     expect(lead?.value).toBe("2026-10-14");
-    expect(lead?.valueLabel).toBe("최종 착수");
+    expect(lead?.valueLabel).toBe(TERM.latestStart);
   });
 });
 
@@ -43,7 +44,7 @@ describe("견적 접수가 하루 늦은 날 (2026-09-08)", () => {
   });
 
   it("여유가 없는 구간이라는 것을 말해 준다", () => {
-    expect(items[0].detail).toContain("그대로 목표일이 밀린다");
+    expect(items[0].detail).toContain("그대로 종료일이 밀린다");
   });
 
   it("심각도 순으로 정렬된다", () => {

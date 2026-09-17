@@ -15,6 +15,7 @@ import { Fragment, useState } from "react";
 import type { CoverageResult, TemplateItem } from "../../core/coverage";
 import { allGateStatuses, instantiateTemplateItem, setAdoption, setGateCriterion } from "../../core/decisions";
 import type { Adoption, CairnDoc, TemplateRequirement } from "../../core/doc";
+import { ADOPTION_LABEL, DECISION_NEEDED, REQUIREMENT_LABEL, TERM } from "../../core/labels";
 import {
   addPhase,
   addTemplateItem,
@@ -67,11 +68,6 @@ const pill = (state: Adoption): React.CSSProperties => ({
       : { color: T.critical, borderColor: "#E8C9C4", background: "#FCF3F1", fontWeight: 600 }),
 });
 
-const REQUIREMENT_LABEL: Record<TemplateRequirement, string> = {
-  required: "필수",
-  recommended: "권장",
-  conditional: "조건부",
-};
 const REQUIREMENTS = Object.entries(REQUIREMENT_LABEL) as [TemplateRequirement, string][];
 
 const itemName: React.CSSProperties = {
@@ -155,9 +151,9 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
   return (
     <div style={{ overflow: "auto", height: "100%", padding: 20, background: T.paper }}>
       <p style={{ color: T.ink2, fontSize: 12.5, maxWidth: 800, margin: "0 0 14px" }}>
-        템플릿이 정의한 항목은 <b style={{ color: T.ink }}>채택</b> 또는{" "}
-        <b style={{ color: T.ink }}>해당없음(사유 필수)</b> 중 하나로 반드시 결정해야 합니다.
-        결정하지 않은 항목은 조용히 사라지지 않고 <b style={{ color: T.critical }}>미결정</b>으로
+        템플릿이 정의한 {TERM.templateItem}은 <b style={{ color: T.ink }}>{ADOPTION_LABEL.adopted}</b> 또는{" "}
+        <b style={{ color: T.ink }}>{ADOPTION_LABEL.na}(사유 필수)</b> 중 하나로 반드시 결정해야 합니다.
+        결정하지 않은 항목은 조용히 사라지지 않고 <b style={{ color: T.critical }}>{ADOPTION_LABEL.undecided}</b>으로
         남아 계속 눈에 띕니다.
       </p>
 
@@ -181,21 +177,21 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
         <div style={{ display: "flex", gap: 26, padding: "13px 16px", borderBottom: `1px solid ${T.ruleSoft}`, alignItems: "baseline" }}>
           <span>
             <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.adopted}</b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>채택</span>
+            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.adopted}</span>
           </span>
           <span>
             <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.na}</b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>해당없음</span>
+            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.na}</span>
           </span>
           <span>
             <b style={{ fontSize: 19, letterSpacing: "-0.02em", color: coverage.undecided > 0 ? T.critical : T.ink }}>
               {coverage.undecided}
             </b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>미결정</span>
+            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.undecided}</span>
           </span>
           <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>
             {doc.project.templateRef ? `템플릿 ${doc.project.templateRef.id} v${doc.project.templateRef.version} · ` : ""}
-            {coverage.total}개 항목
+            {TERM.templateItem} {coverage.total}개
           </span>
           <button
             onClick={() => {
@@ -205,7 +201,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
             }}
             aria-pressed={editing}
             style={{ ...choice(editing), borderRadius: 5 }}
-            title="템플릿 항목 자체를 더하거나 지웁니다"
+            title={`${TERM.templateItem} 자체를 더하거나 지웁니다`}
           >
             항목 편집
           </button>
@@ -214,7 +210,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
         {editing && (
           <p style={{ margin: 0, padding: "9px 16px", borderBottom: `1px solid ${T.ruleSoft}`, background: T.surfaceAlt, fontSize: 12, color: T.ink2, lineHeight: 1.55 }}>
             지금 고치는 것은 <b style={{ color: T.ink }}>기준</b>입니다. 이번 프로젝트에서 하지 않기로 한
-            일은 지우지 말고 <b style={{ color: T.ink }}>해당없음</b>으로 두세요 — 지우면 왜 하지 않았는지가
+            일은 지우지 말고 <b style={{ color: T.ink }}>{ADOPTION_LABEL.na}</b>으로 두세요 — 지우면 왜 하지 않았는지가
             남지 않습니다. 항목을 지운다는 것은 <b style={{ color: T.ink }}>이런 종류의 프로젝트에서 챙길
             것이 아니었다</b>는 뜻입니다.
           </p>
@@ -223,9 +219,9 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
         <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
           <thead>
             <tr>
-              <th style={{ ...headCell, width: "30%" }}>템플릿 항목</th>
+              <th style={{ ...headCell, width: "30%" }}>{TERM.templateItem}</th>
               <th style={{ ...headCell, width: "20%" }}>결정</th>
-              <th style={{ ...headCell, width: "12%" }}>구분</th>
+              <th style={{ ...headCell, width: "12%" }}>요구 수준</th>
               <th style={headCell}>사유 · 비고</th>
               {editing && <th style={{ ...headCell, width: "1%" }} />}
             </tr>
@@ -253,7 +249,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                         {editing ? (
                           <input
                             value={row.name}
-                            aria-label="템플릿 항목 이름"
+                            aria-label={`${TERM.templateItem} 이름`}
                             onChange={(e) =>
                               apply(
                                 () => updateTemplateItem(doc, row.templateItemId, { name: e.target.value }),
@@ -283,7 +279,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                             style={{ ...choice(row.state === "adopted"), borderRadius: "5px 0 0 5px" }}
                             onClick={() => decide(row, "adopted")}
                           >
-                            채택
+                            {ADOPTION_LABEL.adopted}
                           </button>
                           <button
                             style={{ ...choice(row.state === "na"), borderLeft: "none", borderRight: "none", borderRadius: 0 }}
@@ -291,15 +287,15 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                               setAsking({ templateItemId: row.templateItemId, reason: row.naReason ?? "" })
                             }
                           >
-                            해당없음
+                            {ADOPTION_LABEL.na}
                           </button>
                           <button
                             style={{ ...choice(row.state === "undecided"), borderRadius: "0 5px 5px 0" }}
                             onClick={() => row.activityId && decide(row, "undecided")}
                             disabled={!row.activityId}
-                            title={row.activityId ? "" : "프로젝트에 없는 항목은 이미 미결정입니다"}
+                            title={row.activityId ? "" : `프로젝트에 없는 항목은 이미 ${ADOPTION_LABEL.undecided}입니다`}
                           >
-                            미결정
+                            {ADOPTION_LABEL.undecided}
                           </button>
                         </span>
                         {isAsking && (
@@ -354,7 +350,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                       <td style={{ ...cell, color: T.ink2 }}>
                         {row.state === "na" && row.naReason}
                         {row.state === "undecided" && (
-                          <span style={pill("undecided")}>결정 필요</span>
+                          <span style={pill("undecided")}>{DECISION_NEEDED}</span>
                         )}
                       </td>
 
@@ -383,7 +379,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                               setConfirming(confirming === row.templateItemId ? null : row.templateItemId)
                             }
                             style={{ ...choice(false), borderRadius: 5, color: T.critical, marginLeft: 5 }}
-                            aria-label={`'${row.name}' 템플릿 항목 삭제`}
+                            aria-label={`'${row.name}' ${TERM.templateItem} 삭제`}
                           >
                             삭제
                           </button>
@@ -397,9 +393,9 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                           <span style={{ marginRight: 10 }}>
                             <b style={{ color: T.ink }}>‘{row.name}’</b>{" — "}
                             {removal.removesActivity
-                              ? "해당없음으로 접어 둔 활동이라 항목과 함께 사라집니다."
+                              ? `${ADOPTION_LABEL.na}으로 접어 둔 활동이라 항목과 함께 사라집니다.`
                               : removal.activityId
-                                ? "활동은 프로젝트에 그대로 남고 템플릿 항목만 빠집니다."
+                                ? `활동은 프로젝트에 그대로 남고 ${TERM.templateItem}만 빠집니다.`
                                 : "이 항목을 점검 기준에서 뺍니다."}
                           </span>
                           <button
@@ -463,7 +459,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
       <h2 style={{ fontSize: 14, margin: "0 0 4px", letterSpacing: "-0.015em" }}>단계</h2>
       <p style={{ color: T.ink2, fontSize: 12.5, maxWidth: 800, margin: "0 0 12px" }}>
         프로젝트의 뼈대입니다. 순서를 바꾸면 흐름 지도와 타임라인의 띠 순서가 함께 바뀝니다.
-        활동이나 템플릿 항목이 남아 있는 단계는 지울 수 없습니다 — 조용히 잃지 않게.
+        활동이나 {TERM.templateItem}이 남아 있는 단계는 지울 수 없습니다 — 조용히 잃지 않게.
       </p>
 
       <div style={{ background: T.surface, border: `1px solid ${T.rule}`, borderRadius: 7, marginBottom: 18 }}>
@@ -502,7 +498,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                   onBlur={(e) => (e.target.style.borderColor = "transparent")}
                 />
                 <span style={{ color: T.ink3, fontSize: 11.5 }}>
-                  활동 {activityCount} · 템플릿 항목 {itemCount}
+                  활동 {activityCount} · {TERM.templateItem} {itemCount}
                 </span>
                 <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
                   <button

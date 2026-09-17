@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
+import { ADOPTION_LABEL } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
 import { createScale, monthTicks, padDomain } from "../flow/scale";
@@ -398,7 +399,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                 {moved && ` · ${moved.days > 0 ? "+" : ""}${moved.days}일 ${moved.days > 0 ? "밀림" : "당김"}`}
                 {!undecided && shown.totalFloat > 0 && ` · 여유 ${shown.totalFloat}일`}
                 {shown.totalFloat < 0 && ` · ${-shown.totalFloat}일 초과`}
-                {undecided && " · 미결정 (채택 전이라 일정은 임시)"}
+                {undecided && ` · ${ADOPTION_LABEL.undecided} (${ADOPTION_LABEL.adopted} 전이라 일정은 임시)`}
                 {activity.basis === "calendardays" && " · 달력"}
                 {overdue && " · 목표일 초과"}
                 {tightened && !overdue && " · 여유 소진"}

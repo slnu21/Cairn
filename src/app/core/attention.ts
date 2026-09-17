@@ -11,6 +11,7 @@
 import { workdaySlack } from "./calendar";
 import type { CoverageResult } from "./coverage";
 import { compareDates, type PlainDate } from "./date";
+import { ADOPTION_LABEL, BASIS_LABEL, TERM } from "./labels";
 import { calendarOf, type CairnDoc } from "./doc";
 import type { ScheduleResult } from "./schedule";
 
@@ -69,10 +70,10 @@ export function attention(input: AttentionInput): AttentionItem[] {
       kind: "late",
       severity: 3,
       activityId: a.id,
-      title: `${a.name} — 최종 착수일이 지났다`,
+      title: `${a.name} — ${TERM.latestStart}을 넘겼다`,
       detail:
         s.totalFloat <= 0
-          ? "여유가 없는 구간이라 늦은 만큼 그대로 목표일이 밀린다."
+          ? "여유가 없는 구간이라 늦은 만큼 그대로 종료일이 밀린다."
           : `여유 ${s.totalFloat}일을 이미 다 썼다.`,
       value: `${alert.days}일`,
       valueLabel: "지연",
@@ -93,10 +94,10 @@ export function attention(input: AttentionInput): AttentionItem[] {
       kind: "long-lead",
       severity: slack <= leadUrgentWithin ? 3 : 2,
       activityId: a.id,
-      title: `${a.name} — 리드타임 ${a.duration}일(달력)`,
-      detail: `${a.party ? `${a.party}가 ` : ""}주말에도 흐르는 구간이다. 최종 착수일을 넘기면 넘긴 만큼 그대로 밀린다.`,
+      title: `${a.name} — 리드타임 ${a.duration} ${BASIS_LABEL.calendardays}`,
+      detail: `${a.party ? `${a.party}가 ` : ""}주말에도 흐르는 구간이다. ${TERM.latestStart}을 넘기면 넘긴 만큼 그대로 밀린다.`,
       value: s.ls,
-      valueLabel: "최종 착수",
+      valueLabel: TERM.latestStart,
       at: s.ls,
     });
   }
@@ -114,7 +115,7 @@ export function attention(input: AttentionInput): AttentionItem[] {
       activityId: a.id,
       title: `${a.name} — 곧 착수`,
       detail: s.critical
-        ? "임계경로 위에 있다. 하루 늦으면 목표일도 하루 밀린다."
+        ? `${TERM.criticalPath} 위에 있다. 하루 늦으면 종료일도 하루 밀린다.`
         : `여유 ${s.totalFloat}일.`,
       value: `${alert.days}일`,
       valueLabel: "착수까지",
@@ -141,9 +142,9 @@ export function attention(input: AttentionInput): AttentionItem[] {
       severity: 2,
       activityId: row.activityId,
       templateItemId: row.templateItemId,
-      title: `${row.name} — 채택할지 정하지 않았다`,
+      title: `${row.name} — ${ADOPTION_LABEL.adopted} 여부가 ${ADOPTION_LABEL.undecided}이다`,
       detail: row.instantiated
-        ? `${phaseName.get(row.phaseId) ?? row.phaseId} 단계에 자리는 있으나 채택 여부가 비어 있다. 제외한다면 사유가 필요하다.`
+        ? `${phaseName.get(row.phaseId) ?? row.phaseId} 단계에 자리는 있으나 ${ADOPTION_LABEL.adopted} 여부가 비어 있다. ${ADOPTION_LABEL.na}이면 사유가 필요하다.`
         : `${phaseName.get(row.phaseId) ?? row.phaseId} 단계 항목인데 프로젝트에 아직 없다.`,
       value: at,
       valueLabel: "필요 시점",

@@ -22,6 +22,7 @@ import {
   redo as redoHistory,
   undo as undoHistory,
 } from "./core/history";
+import { ADOPTION_LABEL, TERM, VIEW_LABEL } from "./core/labels";
 import { schedule } from "./core/schedule";
 import { toProjectTemplate, type ProjectTemplate } from "./core/template";
 import {
@@ -64,13 +65,9 @@ function nextPaint(): Promise<void> {
 
 type ViewId = "today" | "flow" | "timeline" | "coverage" | "table";
 
-const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = [
-  { id: "today", ko: "오늘", en: "Today" },
-  { id: "flow", ko: "흐름", en: "Flow" },
-  { id: "timeline", ko: "타임라인", en: "Timeline" },
-  { id: "coverage", ko: "점검", en: "Coverage" },
-  { id: "table", ko: "표", en: "Table" },
-];
+const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = (
+  ["today", "flow", "timeline", "coverage", "table"] as const
+).map((id) => ({ id, ...VIEW_LABEL[id] }));
 
 const disabledButton: React.CSSProperties = {
   color: T.ink3,
@@ -300,7 +297,7 @@ export function App() {
       );
       if (saved) {
         setImportedTemplates((prev) => [...prev.filter((t) => t.id !== template.id), template]);
-        setNote({ kind: "ok", text: `템플릿으로 저장했습니다 · 항목 ${template.items.length}개` });
+        setNote({ kind: "ok", text: `템플릿으로 저장했습니다 · ${TERM.templateItem} ${template.items.length}개` });
       }
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
@@ -372,16 +369,16 @@ export function App() {
       const { svg, restore } = await borrowFlowSvg();
       if (!svg) {
         restore();
-        throw new Error("흐름 지도를 찾지 못했습니다");
+        throw new Error(`${TERM.flowMap}를 찾지 못했습니다`);
       }
       const bytes = await svgToPng(svg);
       restore();
       const saved = await adapter.saveBinary(
-        { path: null, suggestedName: toExportFileName(doc.project.name, "흐름지도", "png", today) },
+        { path: null, suggestedName: toExportFileName(doc.project.name, TERM.flowMap, "png", today) },
         bytes,
         IMAGE_FILE,
       );
-      if (saved) setNote({ kind: "ok", text: "흐름 지도를 PNG 로 내보냈습니다" });
+      if (saved) setNote({ kind: "ok", text: `${TERM.flowMap}를 PNG 로 내보냈습니다` });
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
     } finally {
@@ -475,7 +472,7 @@ export function App() {
               title="다시 실행 (Ctrl+Shift+Z)"
               style={{ ...button, ...(canRedo(history) ? {} : disabledButton) }}
             >
-              ↷ 다시
+              ↷ 다시 실행
             </button>
             <button
               style={{ ...button, borderColor: "#2B5FA8", color: "#2B5FA8", fontWeight: 600 }}
@@ -485,7 +482,7 @@ export function App() {
             </button>
             <button style={button} onClick={() => void doOpen()}>열기</button>
             <button style={button} onClick={() => void doSave(false)}>저장</button>
-            <button style={button} onClick={() => void doSave(true)}>다른 이름으로</button>
+            <button style={button} onClick={() => void doSave(true)}>다른 이름으로 저장</button>
             <button style={button} onClick={() => void saveAsTemplate()} title="지금 프로젝트를 템플릿 파일로 저장합니다">
               템플릿으로 저장
             </button>
@@ -494,9 +491,9 @@ export function App() {
                 style={{ ...button, ...(doc.baseline ? { borderColor: T.rule } : {}) }}
                 onClick={() => openMenu("baseline")}
                 aria-expanded={menu === "baseline"}
-                title="지금 계획을 기준선으로 얼려 두고, 뒤에 무엇이 밀렸는지 견줍니다"
+                title={`지금 계획을 ${TERM.baseline}으로 얼려 두고, 뒤에 무엇이 밀렸는지 견줍니다 — ${TERM.baselineHint}`}
               >
-                기준선
+                {TERM.baseline}
               </button>
               {menu === "baseline" && (
                 <div
@@ -518,7 +515,7 @@ export function App() {
                   <p style={{ margin: 0, padding: "6px 9px", fontSize: 11.5, color: T.ink3, lineHeight: 1.5 }}>
                     {doc.baseline ? (
                       <>
-                        지금 기준선 <b style={{ color: T.ink }}>{doc.baseline.label ?? doc.baseline.savedAt}</b> ·{" "}
+                        지금 {TERM.baseline} <b style={{ color: T.ink }}>{doc.baseline.label ?? doc.baseline.savedAt}</b> ·{" "}
                         {doc.baseline.savedAt}
                       </>
                     ) : (
@@ -528,7 +525,7 @@ export function App() {
                   <input
                     value={baselineLabel}
                     placeholder="이름 (예: 계약 시점)"
-                    aria-label="기준선 이름"
+                    aria-label={`${TERM.baseline} 이름`}
                     onChange={(e) => setBaselineLabel(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
@@ -551,7 +548,7 @@ export function App() {
                     onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
                     onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                   >
-                    {doc.baseline ? "지금 계획으로 다시 잡기" : "지금 계획을 기준선으로"}
+                    {doc.baseline ? "지금 계획으로 다시 잡기" : `지금 계획을 ${TERM.baseline}으로`}
                     <span style={menuHint}>얼리는 것은 그때의 입력입니다 — 볼 때마다 다시 계산합니다</span>
                   </button>
                   {doc.baseline && (
@@ -571,7 +568,7 @@ export function App() {
                         onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
                         onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                       >
-                        기준선 지우기
+                        {TERM.baseline} 지우기
                       </button>
                     </>
                   )}
@@ -584,7 +581,7 @@ export function App() {
                   style={button}
                   onClick={() => openMenu("export")}
                   aria-expanded={menu === "export"}
-                  title="요약 한 장·흐름 지도 그림으로 내보냅니다"
+                  title={`요약 한 장·${TERM.flowMap} 그림으로 내보냅니다`}
                 >
                   내보내기
                 </button>
@@ -608,8 +605,8 @@ export function App() {
                 >
                   {(
                     [
-                      ["요약 HTML 저장", "흐름 지도까지 담은 완결형 한 장", exportSummary],
-                      ["흐름 지도 PNG 저장", "보고서에 붙일 그림", exportFlowImage],
+                      ["요약 HTML 저장", `${TERM.flowMap}까지 담은 완결형 한 장`, exportSummary],
+                      [`${TERM.flowMap} PNG 저장`, "보고서에 붙일 그림", exportFlowImage],
                       ["요약 인쇄 (PDF)", "인쇄 대화상자에서 PDF 로 저장", printSummary],
                     ] as const
                   ).map(([label, hint, run]) => (
@@ -627,13 +624,13 @@ export function App() {
                 </div>
               )}
             </span>
-            <button style={button} onClick={reset} title="내장 예시 프로젝트를 엽니다">예시</button>
+            <button style={button} onClick={reset} title="내장 예시 프로젝트를 엽니다">예시 열기</button>
           </span>
         </div>
 
         <div style={{ display: "flex", gap: 20, alignItems: "center", fontSize: 12.5, color: T.ink2, margin: "8px 0", flexWrap: "wrap" }}>
           <label style={{ display: "flex", gap: 7, alignItems: "center" }}>
-            시작일
+            {TERM.start}
             <input
               type="date"
               value={doc.project.anchor.start}
@@ -641,12 +638,12 @@ export function App() {
               style={{ border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit" }}
             />
           </label>
-          <span>종료 {result.projectFinish}</span>
-          <span>임계경로 <b style={{ color: T.critical }}>{result.criticalPath.length}</b>건</span>
-          <span>미결정 <b style={{ color: T.critical }}>{cov.undecided}</b>건</span>
+          <span>{TERM.finish} {result.projectFinish}</span>
+          <span title={TERM.criticalPathHint}>{TERM.criticalPath} <b style={{ color: T.critical }}>{result.criticalPath.length}</b>건</span>
+          <span>{ADOPTION_LABEL.undecided} <b style={{ color: T.critical }}>{cov.undecided}</b>건</span>
           {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
           {baseDiff && (
-            <span title={`기준선 ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
+            <span title={`${TERM.baseline} ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
               기준 대비{" "}
               <b style={{ color: baseDiff.finishShift > 0 ? T.critical : baseDiff.finishShift < 0 ? T.ok : T.ink }}>
                 {baseDiff.finishShift > 0 ? `+${baseDiff.finishShift}` : baseDiff.finishShift}
@@ -702,7 +699,7 @@ export function App() {
           {(view === "flow" || view === "timeline") && (
             <>
               <button style={{ ...button, padding: "3px 10px", fontSize: 12 }} onClick={addHere}>
-                + 활동
+                + 활동 추가
               </button>
               <span style={{ display: "flex" }}>
                 {ZOOM_LEVELS.map((z, i) => (
@@ -730,17 +727,17 @@ export function App() {
                 <>
                   <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
                     <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
-                    임계경로만
+                    {TERM.criticalPath}만
                   </label>
                   <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
                     <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
-                    미결정 표시
+                    {ADOPTION_LABEL.undecided} 표시
                   </label>
                 </>
               )}
               <span style={{ marginLeft: "auto", display: "flex", gap: 14, fontSize: 11.5, color: T.ink2, alignItems: "center" }}>
-                <span><i style={legendLine(T.critical)} />임계경로</span>
-                <span><i style={legendLine(T.ghost, "dashed")} />총여유</span>
+                <span title={TERM.criticalPathHint}><i style={legendLine(T.critical)} />{TERM.criticalPath}</span>
+                <span title={TERM.floatHint}><i style={legendLine(T.ghost, "dashed")} />{TERM.float}</span>
               </span>
             </>
           )}

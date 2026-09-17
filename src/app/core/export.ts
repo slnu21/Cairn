@@ -16,8 +16,16 @@ import { attention, type AttentionItem } from "./attention";
 import { compareToBaseline, type BaselineDiff } from "./baseline";
 import type { CoverageResult, CoverageRow } from "./coverage";
 import { gateStatus } from "./decisions";
-import type { ActivityStatus, CairnDoc, Phase } from "./doc";
+import type { CairnDoc, Phase } from "./doc";
 import type { PlainDate } from "./date";
+import {
+  ADOPTION_LABEL,
+  BASIS_LABEL,
+  KIND_LABEL,
+  REQUIREMENT_LABEL,
+  STATUS_LABEL,
+  TERM,
+} from "./labels";
 import type { ScheduleResult } from "./schedule";
 
 export interface SummaryInput {
@@ -38,17 +46,6 @@ export interface SummaryInput {
   /** 꼬리에 적을 원본 파일 이름. */
   sourceName?: string;
 }
-
-const STATUS_LABEL: Record<ActivityStatus, string> = {
-  todo: "예정",
-  doing: "진행",
-  blocked: "막힘",
-  done: "완료",
-};
-
-const REQUIREMENT_LABEL = { required: "필수", recommended: "권장", conditional: "조건부" } as const;
-
-const STATE_LABEL = { adopted: "채택", na: "해당없음", undecided: "미결정" } as const;
 
 const CHANGE_LABEL = { kept: "밀림", added: "추가", removed: "빠짐" } as const;
 
@@ -143,8 +140,8 @@ function figures(input: SummaryInput, diff: BaselineDiff | null): string {
     [doc.project.anchor.start, "시작", false],
     [result.projectFinish, "종료", false],
     [String(doc.activities.length), "활동", false],
-    [String(result.criticalPath.length), "임계경로", result.criticalPath.length > 0],
-    [String(coverage.undecided), "미결정", coverage.undecided > 0],
+    [String(result.criticalPath.length), TERM.criticalPath, result.criticalPath.length > 0],
+    [String(coverage.undecided), ADOPTION_LABEL.undecided, coverage.undecided > 0],
     [String(late), "지연", late > 0],
     [String(unmetGates), "게이트 미충족", unmetGates > 0],
   ];
@@ -168,11 +165,11 @@ function baselineSection(diff: BaselineDiff | null): string {
     .filter((r) => r.change !== "kept" || (r.finishShift ?? 0) !== 0)
     .sort((a, b) => Math.abs(b.finishShift ?? 0) - Math.abs(a.finishShift ?? 0));
 
-  const head = `<h2>기준선 대비</h2>
-<p class="muted">기준선 <b style="color:#111A23">${escapeHtml(diff.label)}</b>(${escapeHtml(diff.savedAt)}) 대비입니다. 종료 ${escapeHtml(diff.baselineFinish)} → <b style="color:#111A23">${escapeHtml(diff.finish)}</b> · <b class="${diff.finishShift > 0 ? "bad" : ""}">${shift(diff.finishShift)}</b>. 밀림은 근무일 기준이며, 기준선은 그때의 <b style="color:#111A23">입력</b>을 얼려 두고 지금과 같은 방식으로 다시 계산한 것입니다.</p>`;
+  const head = `<h2>${TERM.baseline} 대비</h2>
+<p class="muted">${TERM.baseline} <b style="color:#111A23">${escapeHtml(diff.label)}</b>(${escapeHtml(diff.savedAt)}) 대비입니다. 종료 ${escapeHtml(diff.baselineFinish)} → <b style="color:#111A23">${escapeHtml(diff.finish)}</b> · <b class="${diff.finishShift > 0 ? "bad" : ""}">${shift(diff.finishShift)}</b>. 밀림은 근무일 기준이며, ${TERM.baseline}은 그때의 <b style="color:#111A23">입력</b>을 얼려 두고 지금과 같은 방식으로 다시 계산한 것입니다.</p>`;
 
   if (moved.length === 0) {
-    return `${head}<p class="muted">기준선과 달라진 활동이 없습니다.</p>`;
+    return `${head}<p class="muted">${TERM.baseline}과 달라진 활동이 없습니다.</p>`;
   }
 
   const rows = moved
@@ -230,13 +227,13 @@ function activitySection(input: SummaryInput, phases: readonly Phase[]): string 
           .map((a) => {
             const s = result.byId[a.id];
             const who = [a.owner, a.party].filter(Boolean).join(" · ");
-            const kind = a.kind === "gate" ? " <span class=\"tag\">게이트</span>" : a.kind === "milestone" ? " <span class=\"tag\">마일스톤</span>" : "";
+            const kind = a.kind === "task" ? "" : ` <span class="tag">${KIND_LABEL[a.kind]}</span>`;
             const crit = s?.critical ? ' <span class="tag crit">임계</span>' : "";
-            const undecided = a.adoption === "undecided" ? ' <span class="tag undecided">미결정</span>' : "";
+            const undecided = a.adoption === "undecided" ? ` <span class="tag undecided">${ADOPTION_LABEL.undecided}</span>` : "";
             return `<tr>
 <td>${escapeHtml(a.name)}${kind}${crit}${undecided}</td>
 <td class="muted">${escapeHtml(who)}</td>
-<td class="num">${a.duration}${a.basis === "calendardays" ? " 달력일" : "일"}</td>
+<td class="num">${a.duration}${a.basis === "calendardays" ? ` ${BASIS_LABEL.calendardays}` : "일"}</td>
 <td class="num">${escapeHtml(s?.es ?? "—")}</td>
 <td class="num">${escapeHtml(s?.ef ?? "—")}</td>
 <td class="num${s && s.totalFloat < 0 ? " bad" : ""}">${s ? s.totalFloat + "일" : "—"}</td>
@@ -251,14 +248,14 @@ function activitySection(input: SummaryInput, phases: readonly Phase[]): string 
   if (!body) return `<h2>활동</h2><p class="muted">아직 활동이 없습니다.</p>`;
   return `<h2>활동</h2>
 <table><thead><tr>
-<th>활동</th><th>담당 · 업체</th><th class="num">기간</th><th class="num">착수</th><th class="num">종료</th><th class="num">총여유</th><th>상태</th>
+<th>활동</th><th>${TERM.owner} · ${TERM.party}</th><th class="num">기간</th><th class="num">착수</th><th class="num">종료</th><th class="num">${TERM.float}</th><th>상태</th>
 </tr></thead><tbody>${body}</tbody></table>
-<p class="muted">총여유는 근무일 기준입니다. 해당없음으로 정한 활동은 일정에서 빠져 아래 점검 표에만 나옵니다.</p>`;
+<p class="muted">${TERM.float}은 근무일 기준입니다. ${ADOPTION_LABEL.na}으로 정한 활동은 일정에서 빠져 아래 점검 표에만 나옵니다.</p>`;
 }
 
 function coverageSection(rows: readonly CoverageRow[], phases: readonly Phase[]): string {
   if (rows.length === 0) {
-    return `<h2>점검 — 템플릿 대비</h2><p class="muted">이 프로젝트에는 템플릿 항목이 없습니다.</p>`;
+    return `<h2>점검 — ${TERM.templateItem} 대비</h2><p class="muted">이 프로젝트에는 ${TERM.templateItem}이 없습니다.</p>`;
   }
   const phaseName = new Map(phases.map((p) => [p.id, p.name]));
   // 미결정을 맨 위로 올린다. 이 표를 만드는 이유가 그것이다.
@@ -270,14 +267,14 @@ function coverageSection(rows: readonly CoverageRow[], phases: readonly Phase[])
 <td>${escapeHtml(r.name)}</td>
 <td class="muted">${escapeHtml(phaseName.get(r.phaseId) ?? r.phaseId)}</td>
 <td>${REQUIREMENT_LABEL[r.requirement]}</td>
-<td><span class="tag ${r.state}">${STATE_LABEL[r.state]}</span></td>
+<td><span class="tag ${r.state}">${ADOPTION_LABEL[r.state]}</span></td>
 <td>${escapeHtml(r.naReason ?? "")}</td>
 </tr>`,
     )
     .join("");
-  return `<h2>점검 — 템플릿 대비</h2>
-<p class="muted">템플릿 항목은 채택 또는 해당없음(사유 필수) 중 하나로 결정해야 합니다. 결정하지 않은 항목은 미결정으로 남습니다.</p>
-<table><thead><tr><th>템플릿 항목</th><th>단계</th><th>구분</th><th>결정</th><th>사유</th></tr></thead>
+  return `<h2>점검 — ${TERM.templateItem} 대비</h2>
+<p class="muted">${TERM.templateItem}은 ${ADOPTION_LABEL.adopted} 또는 ${ADOPTION_LABEL.na}(사유 필수) 중 하나로 결정해야 합니다. 결정하지 않은 항목은 ${ADOPTION_LABEL.undecided}으로 남습니다.</p>
+<table><thead><tr><th>${TERM.templateItem}</th><th>단계</th><th>요구 수준</th><th>결정</th><th>사유</th></tr></thead>
 <tbody>${body}</tbody></table>`;
 }
 
@@ -315,7 +312,7 @@ export function summaryHtml(input: SummaryInput): string {
 
   const head = [
     doc.project.code,
-    doc.project.owner ? `담당 ${doc.project.owner}` : "",
+    doc.project.owner ? `${TERM.owner} ${doc.project.owner}` : "",
     `기준일 ${today}`,
     doc.project.templateRef
       ? `템플릿 ${doc.project.templateRef.id} v${doc.project.templateRef.version}`
@@ -344,7 +341,7 @@ ${coverageSection(coverage.rows, phases)}
 ${gateSection(doc)}
 <footer>
 Cairn 요약 · ${escapeHtml(today)}${input.sourceName ? ` · ${escapeHtml(input.sourceName)}` : ""}<br>
-착수·종료·총여유·임계경로는 저장된 값이 아니라 <b>이 문서를 만든 시점에 계산한 값</b>입니다.
+착수·종료·${TERM.float}·${TERM.criticalPath}은 저장된 값이 아니라 <b>이 문서를 만든 시점에 계산한 값</b>입니다.
 문서가 바뀌면 달라집니다.
 </footer>
 </body>

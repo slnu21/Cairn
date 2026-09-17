@@ -7,6 +7,7 @@ import type { BaselineDiff } from "../core/baseline";
 import type { CoverageResult } from "../core/coverage";
 import { undecidedRows } from "../core/coverage";
 import type { CairnDoc } from "../core/doc";
+import { ADOPTION_LABEL, BASIS_LABEL, SCHEDULE_COLUMN, TERM } from "../core/labels";
 import type { ScheduleResult } from "../core/schedule";
 import { T } from "./theme";
 
@@ -67,7 +68,7 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
           }}
         >
           <span>
-            기준선 <b style={{ color: T.ink }}>{diff.label}</b>{" "}
+            {TERM.baseline} <b style={{ color: T.ink }}>{diff.label}</b>{" "}
             <span style={{ color: T.ink3 }}>({diff.savedAt})</span> 대비
           </span>
           <span>
@@ -88,14 +89,15 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
               <th style={head}>단계</th>
               <th style={head}>활동</th>
               <th style={head}>기간</th>
-              <th style={head}>ES</th>
-              <th style={head}>EF</th>
-              <th style={head}>LS</th>
-              <th style={head}>LF</th>
-              <th style={{ ...head, textAlign: "right" }}>총여유</th>
-              <th style={head}>임계</th>
-              {diff && <th style={head}>기준 ES</th>}
-              {diff && <th style={head}>기준 EF</th>}
+              {(["es", "ef", "ls", "lf"] as const).map((k) => (
+                <th key={k} style={head}>
+                  {SCHEDULE_COLUMN[k].label} <small style={{ fontWeight: 400, color: T.ink3 }}>{SCHEDULE_COLUMN[k].code}</small>
+                </th>
+              ))}
+              <th style={{ ...head, textAlign: "right" }} title={TERM.floatHint}>{TERM.float}</th>
+              <th style={head} title={TERM.criticalPathHint}>임계</th>
+              {diff && <th style={head}>기준 착수</th>}
+              {diff && <th style={head}>기준 종료</th>}
               {diff && <th style={{ ...head, textAlign: "right" }}>밀림</th>}
             </tr>
           </thead>
@@ -126,12 +128,12 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
                   <td style={{ ...cell, fontWeight: s.critical ? 600 : 400 }}>
                     {a.name}
                     {a.adoption === "undecided" && (
-                      <span style={{ color: T.critical, marginLeft: 8, fontSize: 11 }}>미결정</span>
+                      <span style={{ color: T.critical, marginLeft: 8, fontSize: 11 }}>{ADOPTION_LABEL.undecided}</span>
                     )}
                   </td>
                   <td style={{ ...cell, color: T.ink2 }}>
                     {a.duration}
-                    {a.basis === "calendardays" ? "일(달력)" : "일"}
+                    {a.basis === "calendardays" ? ` ${BASIS_LABEL.calendardays}` : "일"}
                   </td>
                   <td style={cell}>{s.es}</td>
                   <td style={cell}>{s.ef}</td>
@@ -183,9 +185,9 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
       {diff && diff.removed > 0 && (
         <>
           <h2 style={{ fontSize: 13, margin: "18px 0 8px", color: T.ink2 }}>
-            기준선에는 있었는데 지금 일정에 없는 활동{" "}
+            {TERM.baseline}에는 있었는데 지금 일정에 없는 활동{" "}
             <span style={{ color: T.ink3, fontWeight: 400 }}>
-              지웠거나 해당없음으로 접었다 — 빠진 것도 델타다
+              지웠거나 {ADOPTION_LABEL.na}으로 접었다 — 빠진 것도 델타다
             </span>
           </h2>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: T.ink2 }}>
@@ -204,14 +206,14 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
       <h2 style={{ fontSize: 13, margin: "18px 0 8px", color: T.ink2 }}>
         결정하지 않은 항목{" "}
         <span style={{ color: T.ink3, fontWeight: 400 }}>
-          채택하거나 제외 사유를 남길 때까지 사라지지 않는다
+          {ADOPTION_LABEL.adopted}하거나 {ADOPTION_LABEL.na} 사유를 남길 때까지 사라지지 않는다
         </span>
       </h2>
       <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: T.ink2 }}>
         {undecidedRows(coverage).map((row) => (
           <li key={row.templateItemId}>
             <b style={{ color: T.ink }}>{row.name}</b> — {phaseName.get(row.phaseId)} ·{" "}
-            {row.instantiated ? "활동은 있으나 채택 여부 미정" : "프로젝트에 아직 없음"}
+            {row.instantiated ? `활동은 있으나 ${ADOPTION_LABEL.adopted} 여부 ${ADOPTION_LABEL.undecided}` : "프로젝트에 아직 없음"}
           </li>
         ))}
       </ul>

@@ -89,7 +89,7 @@ describe("활동 수정", () => {
     expect(() => updateActivity(doc, "C1", { name: " " })).toThrow(/이름/);
     expect(() => updateActivity(doc, "C1", { duration: -1 })).toThrow(/기간/);
     expect(() => updateActivity(doc, "C1", { duration: 1.5 })).toThrow(/기간/);
-    expect(() => updateActivity(doc, "C1", { deadline: "어제" })).toThrow(/목표일/);
+    expect(() => updateActivity(doc, "C1", { deadline: "어제" })).toThrow(/완료 기한/);
   });
 
   it("담당을 빈 값으로 주면 필드를 지운다 — 저장 파일이 지저분해지지 않게", () => {
@@ -490,7 +490,7 @@ describe("템플릿 항목 수정", () => {
   it("빈 이름·없는 단계·없는 항목은 거절한다", () => {
     expect(() => updateTemplateItem(doc, "spec", { name: " " })).toThrow(/비울 수 없다/);
     expect(() => updateTemplateItem(doc, "spec", { phaseId: "없음" })).toThrow(/단계/);
-    expect(() => updateTemplateItem(doc, "없음", { name: "x" })).toThrow(/템플릿 항목/);
+    expect(() => updateTemplateItem(doc, "없음", { name: "x" })).toThrow(/표준 항목/);
   });
 
   it("옮겨 간 단계에 같은 이름이 있으면 거절한다", () => {

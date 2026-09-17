@@ -8,6 +8,7 @@
 import type { AttentionItem, Severity } from "../../core/attention";
 import type { CoverageResult } from "../../core/coverage";
 import type { CairnDoc } from "../../core/doc";
+import { ADOPTION_LABEL } from "../../core/labels";
 import type { ScheduleResult } from "../../core/schedule";
 import { T } from "../theme";
 
@@ -110,7 +111,7 @@ export function TodayPanel({ doc, result, coverage, items, onSelect }: TodayPane
           <section style={card}>
             <header style={cardHead}>
               <h2 style={{ margin: 0, fontSize: 14, letterSpacing: "-0.015em" }}>단계별 진척</h2>
-              <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>채택 항목 기준</span>
+              <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>{ADOPTION_LABEL.adopted} 항목 기준</span>
             </header>
             <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 11 }}>
               {doc.phases.map((phase) => {
@@ -196,22 +197,22 @@ export function TodayPanel({ doc, result, coverage, items, onSelect }: TodayPane
 
           <section style={card}>
             <header style={cardHead}>
-              <h2 style={{ margin: 0, fontSize: 14, letterSpacing: "-0.015em" }}>템플릿 커버리지</h2>
+              <h2 style={{ margin: 0, fontSize: 14, letterSpacing: "-0.015em" }}>점검 현황</h2>
             </header>
             <div style={{ padding: "14px 16px", display: "flex", gap: 24, alignItems: "baseline" }}>
               <span>
                 <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.adopted}</b>
-                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>채택</span>
+                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.adopted}</span>
               </span>
               <span>
                 <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.na}</b>
-                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>해당없음</span>
+                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.na}</span>
               </span>
               <span>
                 <b style={{ fontSize: 19, letterSpacing: "-0.02em", color: coverage.undecided > 0 ? T.critical : T.ink }}>
                   {coverage.undecided}
                 </b>
-                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>미결정</span>
+                <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.undecided}</span>
               </span>
               <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>
                 전체 {coverage.total}

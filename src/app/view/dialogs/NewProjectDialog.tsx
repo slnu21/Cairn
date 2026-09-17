@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { todayLocal, type PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
 import { blankProject, instantiateProject, type ProjectTemplate } from "../../core/template";
+import { ADOPTION_LABEL, TERM } from "../../core/labels";
 import { BUILT_IN_TEMPLATES } from "../../core/templates";
 import { T } from "../theme";
 
@@ -112,7 +113,7 @@ export function NewProjectDialog({
           <h2 style={{ margin: "0 0 3px", fontSize: 16, letterSpacing: "-0.015em" }}>새 프로젝트</h2>
           <p style={{ margin: 0, fontSize: 12.5, color: T.ink2 }}>
             템플릿을 고르면 단계·활동·기본 소요·선후 관계·게이트 조건이 한 번에 깔립니다.
-            <strong style={{ color: T.ink }}> 필수 항목은 채택으로, 권장·조건부 항목은 미결정으로</strong> 시작합니다.
+            <strong style={{ color: T.ink }}> 필수 항목은 {ADOPTION_LABEL.adopted}으로, 권장·조건부 항목은 {ADOPTION_LABEL.undecided}으로</strong> 시작합니다.
           </p>
         </header>
 
@@ -129,7 +130,7 @@ export function NewProjectDialog({
                   {t.description}
                 </span>
                 <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>
-                  {t.phases.length}단계 · {t.items.length}항목 · 게이트{" "}
+                  {t.phases.length}단계 · {TERM.templateItem} {t.items.length} · 게이트{" "}
                   {t.items.filter((i) => i.gate?.length).length}
                 </span>
               </button>
@@ -139,7 +140,7 @@ export function NewProjectDialog({
               <span style={{ color: T.ink2, fontSize: 12, marginTop: 4, minHeight: 46, display: "block" }}>
                 단계 하나만 두고 직접 채웁니다. 나중에 이 프로젝트를 템플릿으로 저장할 수 있습니다.
               </span>
-              <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>1단계 · 0항목</span>
+              <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>1단계 · {TERM.templateItem} 0</span>
             </button>
           </div>
 
@@ -159,7 +160,7 @@ export function NewProjectDialog({
             </label>
 
             <label style={{ fontSize: 12.5 }}>
-              <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>시작일</span>
+              <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>{TERM.start}</span>
               <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={input} />
             </label>
 

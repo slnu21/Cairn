@@ -27,6 +27,7 @@ import type {
   TemplateRequirement,
 } from "./doc";
 import { isAbsolutePath } from "./files";
+import { KIND_LABEL, TERM } from "./labels";
 import { findCycles } from "./schedule";
 
 /** 색각 이상 분리도 검증을 통과한 조합. `docs/pitfalls.md` 참조. */
@@ -97,10 +98,10 @@ export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch):
   // 마일스톤은 날짜 하나를 못 박는 자리다. 기간을 주고 싶으면 종류부터 바꿔야 한다 —
   // 조용히 0으로 되돌리면 입력한 값이 어디로 갔는지 알 수 없다.
   if (patch.duration !== undefined && patch.duration !== 0 && activity.kind === "milestone") {
-    throw new DecisionError("마일스톤은 기간이 0이다 — 기간을 주려면 종류를 작업으로 바꿀 것");
+    throw new DecisionError(`마일스톤은 기간이 0이다 — 기간을 주려면 종류를 ${KIND_LABEL.task}으로 바꿀 것`);
   }
   if (patch.deadline !== undefined && patch.deadline !== null && !isPlainDate(patch.deadline)) {
-    throw new DecisionError(`목표일이 날짜가 아니다: ${patch.deadline}`);
+    throw new DecisionError(`${TERM.deadline}이 날짜가 아니다: ${patch.deadline}`);
   }
   if (patch.constraint && !isPlainDate(patch.constraint.date)) {
     throw new DecisionError(`제약 날짜가 잘못됐다: ${patch.constraint.date}`);
@@ -434,7 +435,7 @@ export function removePhase(doc: CairnDoc, id: string): CairnDoc {
   }
   const items = doc.template.filter((t) => t.phaseId === id).length;
   if (items > 0) {
-    throw new DecisionError(`이 단계에 템플릿 항목이 ${items}건 남아 있다`);
+    throw new DecisionError(`이 단계에 ${TERM.templateItem}이 ${items}건 남아 있다`);
   }
   return { ...doc, phases: doc.phases.filter((p) => p.id !== id) };
 }
@@ -464,7 +465,7 @@ function nextTemplateItemId(doc: CairnDoc): string {
     const candidate = `item${n}`;
     if (!used.has(candidate)) return candidate;
   }
-  throw new DecisionError("템플릿 항목 id 를 만들지 못했다");
+  throw new DecisionError(`${TERM.templateItem} id 를 만들지 못했다`);
 }
 
 export function addTemplateItem(
@@ -475,7 +476,7 @@ export function addTemplateItem(
     throw new DecisionError(`단계를 찾을 수 없다: ${input.phaseId}`);
   }
   const name = input.name.trim();
-  if (!name) throw new DecisionError("템플릿 항목 이름이 비어 있다");
+  if (!name) throw new DecisionError(`${TERM.templateItem} 이름이 비어 있다`);
   if (doc.template.some((t) => t.phaseId === input.phaseId && t.name === name)) {
     throw new DecisionError(`이 단계에 같은 이름의 항목이 이미 있다: ${name}`);
   }
@@ -508,11 +509,11 @@ export function updateTemplateItem(
   patch: Partial<Pick<TemplateItem, "name" | "phaseId" | "requirement">>,
 ): CairnDoc {
   const item = doc.template.find((t) => t.id === id);
-  if (!item) throw new DecisionError(`템플릿 항목을 찾을 수 없다: ${id}`);
+  if (!item) throw new DecisionError(`${TERM.templateItem}을 찾을 수 없다: ${id}`);
 
   const renamed = patch.name?.trim();
   if (patch.name !== undefined && !renamed) {
-    throw new DecisionError("템플릿 항목 이름은 비울 수 없다");
+    throw new DecisionError(`${TERM.templateItem} 이름은 비울 수 없다`);
   }
   if (patch.phaseId !== undefined && !doc.phases.some((p) => p.id === patch.phaseId)) {
     throw new DecisionError(`단계를 찾을 수 없다: ${patch.phaseId}`);
@@ -572,7 +573,7 @@ export function templateItemRemoval(doc: CairnDoc, id: string): TemplateItemRemo
  */
 export function removeTemplateItem(doc: CairnDoc, id: string): CairnDoc {
   if (!doc.template.some((t) => t.id === id)) {
-    throw new DecisionError(`템플릿 항목을 찾을 수 없다: ${id}`);
+    throw new DecisionError(`${TERM.templateItem}을 찾을 수 없다: ${id}`);
   }
   const template = doc.template.filter((t) => t.id !== id);
   const removal = templateItemRemoval(doc, id);
@@ -605,14 +606,14 @@ export function setBaseline(doc: CairnDoc, options: CaptureOptions): CairnDoc {
     throw new DecisionError(`기준일이 날짜가 아니다: ${options.savedAt}`);
   }
   if (doc.activities.every((a) => a.adoption === "na")) {
-    throw new DecisionError("일정에 들어간 활동이 없다 — 잡을 기준선이 없다");
+    throw new DecisionError(`일정에 들어간 활동이 없다 — 잡을 ${TERM.baseline}이 없다`);
   }
   return { ...doc, baseline: captureBaseline(doc, options) };
 }
 
 /** 이름만 고친다. 얼려 둔 입력은 건드리지 않는다. */
 export function renameBaseline(doc: CairnDoc, label: string): CairnDoc {
-  if (!doc.baseline) throw new DecisionError("기준선이 없다");
+  if (!doc.baseline) throw new DecisionError(`${TERM.baseline}이 없다`);
   const trimmed = label.trim();
   const baseline = { ...doc.baseline };
   if (trimmed) baseline.label = trimmed;
@@ -621,7 +622,7 @@ export function renameBaseline(doc: CairnDoc, label: string): CairnDoc {
 }
 
 export function clearBaseline(doc: CairnDoc): CairnDoc {
-  if (!doc.baseline) throw new DecisionError("기준선이 없다");
+  if (!doc.baseline) throw new DecisionError(`${TERM.baseline}이 없다`);
   const next = { ...doc };
   delete next.baseline;
   return next;
