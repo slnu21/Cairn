@@ -47,6 +47,7 @@ import { serializeSvg, svgToPng } from "./view/export/svgImage";
 import { FLOW_MAP_LABEL, FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
 import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
+import { FEATURES } from "./view/features";
 import { TablePanel } from "./view/TablePanel";
 import { FONT, T } from "./view/theme";
 import { Timeline } from "./view/timeline/Timeline";
@@ -577,15 +578,18 @@ export function App() {
                 </div>
               )}
 
-              <button
-                style={button}
-                onClick={() => openMenu("export")}
-                aria-expanded={menu === "export"}
-                title="요약 한 장·흐름 지도 그림으로 내보냅니다"
-              >
-                내보내기
-              </button>
-              {menu === "export" && (
+              {/* 숨겨진 동안에도 코드는 남는다 — 왜 숨겼는지는 view/features.ts */}
+              {FEATURES.export && (
+                <button
+                  style={button}
+                  onClick={() => openMenu("export")}
+                  aria-expanded={menu === "export"}
+                  title="요약 한 장·흐름 지도 그림으로 내보냅니다"
+                >
+                  내보내기
+                </button>
+              )}
+              {FEATURES.export && menu === "export" && (
                 <div
                   role="menu"
                   style={{

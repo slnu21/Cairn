@@ -149,10 +149,19 @@ test.describe("데스크톱 (Tauri 경계)", () => {
    * 네이티브라 못 보므로 **어느 문서로 인쇄하러 가는지**까지 본다.
    */
   test("요약 인쇄는 빈 문서가 아니라 요약을 인쇄한다", async () => {
+    // 릴리스 exe 는 내보내기를 숨긴다(`view/features.ts`). 이 테스트가 보는 것은 **배포되는
+    // 물건**이므로 플래그를 켜서 다시 빌드하지 않고, 숨겨져 있으면 그 사실을 적고 건너뛴다.
+    // 브라우저 쪽 같은 테스트가 플래그를 켜고 계속 지킨다.
+    const exportButton = page.getByRole("button", { name: "내보내기" });
+    test.skip(
+      (await exportButton.count()) === 0,
+      "내보내기가 숨겨진 빌드다 (VITE_CAIRN_EXPORT 없음) — 브라우저 e2e 가 대신 본다",
+    );
+
     // 바꿔치기하지 않으면 남의 화면에 인쇄 대화상자가 떠서 테스트가 멈춘다
     await watchPrint(page);
 
-    await page.getByRole("button", { name: "내보내기" }).click();
+    await exportButton.click();
     await page.getByRole("button", { name: /요약 인쇄/ }).click();
     const prints = await printed(page);
 
