@@ -115,32 +115,43 @@ fn open_path(path: String) -> Result<(), String> {
     }
 }
 
-fn recent_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// 앱 데이터 폴더의 파일 하나. 이름은 `recent.json`·`templates.json` 처럼 **파일명만** 받는다 —
+/// 경로 구분자나 `..` 가 섞이면 폴더 밖으로 나가므로 거절한다.
+fn app_data_path(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+        && !name.starts_with('.');
+    if !ok {
+        return Err(format!("앱 데이터 파일 이름이 잘못됐다: {name}"));
+    }
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("앱 데이터 폴더를 찾지 못했다: {e}"))?;
-    Ok(dir.join("recent.json"))
+    Ok(dir.join(name))
 }
 
-/// 최근 항목은 JSON 문자열 그대로 주고받는다 — 목록 관리(중복 제거·개수 제한)는
-/// TypeScript 쪽 순수 함수에 있고 테스트도 거기 붙는다.
+/// 앱 데이터는 JSON 문자열 그대로 주고받는다 — 목록 관리(중복 제거·개수 제한·검증)는
+/// TypeScript 쪽 순수 함수에 있고 테스트도 거기 붙는다. 없는 파일은 `None`.
 #[tauri::command]
-fn read_recent(app: tauri::AppHandle) -> Result<String, String> {
-    let p = recent_path(&app)?;
+fn read_app_data(app: tauri::AppHandle, name: String) -> Result<Option<String>, String> {
+    let p = app_data_path(&app, &name)?;
     if !p.exists() {
-        return Ok("[]".to_string());
+        return Ok(None);
     }
-    fs::read_to_string(&p).map_err(|e| io_err("읽기", &p, e))
+    fs::read_to_string(&p).map(Some).map_err(|e| io_err("읽기", &p, e))
 }
 
 #[tauri::command]
-fn write_recent(app: tauri::AppHandle, json: String) -> Result<(), String> {
-    let p = recent_path(&app)?;
+fn write_app_data(app: tauri::AppHandle, name: String, contents: String) -> Result<(), String> {
+    let p = app_data_path(&app, &name)?;
     if let Some(dir) = p.parent() {
         fs::create_dir_all(dir).map_err(|e| io_err("생성", dir, e))?;
     }
-    fs::write(&p, json).map_err(|e| io_err("쓰기", &p, e))
+    fs::write(&p, contents).map_err(|e| io_err("쓰기", &p, e))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -152,8 +163,8 @@ pub fn run() {
             write_text_file,
             write_binary_file,
             open_path,
-            read_recent,
-            write_recent
+            read_app_data,
+            write_app_data
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {

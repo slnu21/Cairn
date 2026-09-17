@@ -73,4 +73,17 @@ export interface FileAdapter {
   openExternally(path: string): Promise<void>;
   readRecent(): Promise<RecentEntry[]>;
   writeRecent(list: readonly RecentEntry[]): Promise<void>;
+  /**
+   * 앱 데이터(최근 목록·템플릿 보관함)를 이름으로 읽고 쓴다. 데스크톱은 앱 데이터 폴더의 파일,
+   * 브라우저는 localStorage. **없으면 `null`, 못 읽어도 던지지 않는다** — 편의 데이터 때문에
+   * 앱이 안 열리면 안 된다. 내용의 검증은 부르는 쪽의 순수 함수가 한다.
+   */
+  readAppData(name: string): Promise<string | null>;
+  writeAppData(name: string, contents: string): Promise<void>;
 }
+
+/** 앱 데이터 파일 이름. 두 어댑터가 같은 이름을 쓴다. */
+export const APP_DATA = {
+  recent: "recent.json",
+  templates: "templates.json",
+} as const;

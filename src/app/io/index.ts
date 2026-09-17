@@ -19,7 +19,8 @@ export function fileAdapter(): FileAdapter {
 }
 
 export type { FileAdapter, FileKind, OpenedFile, SaveTarget } from "./FileAdapter";
-export { IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export { APP_DATA, IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export { LIBRARY_LIMIT, parseLibrary, removeTemplate, serializeLibrary, upsertTemplate } from "./library";
 export {
   CAIRN_EXTENSION,
   TEMPLATE_EXTENSION,

@@ -10,6 +10,7 @@ import {
   type OpenedFile,
   type SaveTarget,
 } from "./FileAdapter";
+import { APP_DATA } from "./FileAdapter";
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 function baseName(path: string): string {
@@ -76,17 +77,25 @@ export function createTauriAdapter(): FileAdapter {
     },
 
     async readRecent() {
-      try {
-        return parseRecent(await invoke<string>("read_recent"));
-      } catch {
-        // 최근 목록 때문에 앱이 안 열리면 안 된다
-        return [];
-      }
+      return parseRecent((await this.readAppData(APP_DATA.recent)) ?? "[]");
     },
 
     async writeRecent(list: readonly RecentEntry[]) {
+      await this.writeAppData(APP_DATA.recent, serializeRecent(list));
+    },
+
+    async readAppData(name: string) {
       try {
-        await invoke("write_recent", { json: serializeRecent(list) });
+        return await invoke<string | null>("read_app_data", { name });
+      } catch {
+        // 편의 데이터 때문에 앱이 안 열리면 안 된다
+        return null;
+      }
+    },
+
+    async writeAppData(name: string, contents: string) {
+      try {
+        await invoke("write_app_data", { name, contents });
       } catch {
         /* 조용히 넘어간다 — 편의 기능이다 */
       }

@@ -590,6 +590,18 @@ describe("템플릿 항목 삭제", () => {
   });
 });
 
+describe("템플릿 참조", () => {
+  it("템플릿으로 저장하면 프로젝트는 그 판의 인스턴스가 된다", async () => {
+    const { setTemplateRef } = await import("./edit");
+    const next = setTemplateRef(doc, { id: " custom-x ", version: 3 });
+    expect(next.project.templateRef).toEqual({ id: "custom-x", version: 3 });
+    expect(doc.project.templateRef).toEqual({ id: "equipment-intro", version: 2 });
+    expect(() => setTemplateRef(doc, { id: " ", version: 1 })).toThrow(/비어/);
+    expect(() => setTemplateRef(doc, { id: "x", version: 0 })).toThrow(/1 이상/);
+    expect(() => validate(next)).not.toThrow();
+  });
+});
+
 describe("캘린더", () => {
   it("휴일을 더하면 근무일 일정이 밀리고, 캘린더는 새 객체다", async () => {
     const { addHolidays, removeHoliday, updateCalendar } = await import("./edit");

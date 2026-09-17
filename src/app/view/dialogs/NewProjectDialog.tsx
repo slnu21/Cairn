@@ -22,6 +22,8 @@ export interface NewProjectDialogProps {
   onCancel: () => void;
   onCreate: (doc: CairnDoc) => void;
   onImportTemplate: () => void;
+  /** 보관함의 템플릿을 뺀다. 내장 템플릿에는 없다. */
+  onRemoveTemplate?: (id: string) => void;
 }
 
 const BLANK = "__blank__";
@@ -43,8 +45,11 @@ export function NewProjectDialog({
   onCancel,
   onCreate,
   onImportTemplate,
+  onRemoveTemplate,
 }: NewProjectDialogProps) {
-  const templates = [...BUILT_IN_TEMPLATES, ...extraTemplates];
+  // 보관함(내 템플릿)이 먼저다 — 프레임워크로 쓰는 사람이 늘 고르는 것은 자기 표준이다
+  const templates = [...extraTemplates, ...BUILT_IN_TEMPLATES];
+  const mine = new Set(extraTemplates.map((t) => t.id));
   const [templateId, setTemplateId] = useState<string>(templates[0]?.id ?? BLANK);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -128,21 +133,46 @@ export function NewProjectDialog({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 0, flex: 1, minHeight: 0 }}>
           <div style={{ overflow: "auto", padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(228px, 1fr))", gap: 10, alignContent: "start" }}>
-            {templates.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTemplateId(t.id)}
-                style={card(templateId === t.id)}
-              >
-                <span style={{ fontWeight: 600, fontSize: 13, letterSpacing: "-0.01em" }}>{t.name}</span>
-                <span style={{ color: T.ink2, fontSize: 12, marginTop: 4, minHeight: 46, display: "block" }}>
-                  {t.description}
-                </span>
-                <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>
-                  {t.phases.length}단계 · {TERM.templateItem} {t.items.length} · 게이트{" "}
-                  {t.items.filter((i) => i.gate?.length).length}
-                </span>
-              </button>
+            {extraTemplates.length > 0 && (
+              <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: T.ink3, marginBottom: -4 }}>내 템플릿 — 보관함</div>
+            )}
+            {templates.map((t, i) => (
+              <div key={t.id} style={{ display: "contents" }}>
+                {i === extraTemplates.length && extraTemplates.length > 0 && (
+                  <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: T.ink3, margin: "6px 0 -4px" }}>내장 템플릿</div>
+                )}
+                <button
+                  onClick={() => setTemplateId(t.id)}
+                  aria-label={`템플릿 ${t.name}`}
+                  style={{ ...card(templateId === t.id), position: "relative" }}
+                >
+                  <span style={{ fontWeight: 600, fontSize: 13, letterSpacing: "-0.01em" }}>
+                    {t.name}
+                    {mine.has(t.id) && <span style={{ color: T.ink3, fontWeight: 400, marginLeft: 6 }}>v{t.version}</span>}
+                  </span>
+                  <span style={{ color: T.ink2, fontSize: 12, marginTop: 4, minHeight: 46, display: "block" }}>
+                    {t.description || <span style={{ color: T.ink3 }}>설명 없음</span>}
+                  </span>
+                  <span style={{ color: T.ink3, fontSize: 11, marginTop: 8, display: "block" }}>
+                    {t.phases.length}단계 · {TERM.templateItem} {t.items.length} · 게이트{" "}
+                    {t.items.filter((i) => i.gate?.length).length}
+                  </span>
+                  {mine.has(t.id) && onRemoveTemplate && (
+                    <span
+                      role="button"
+                      aria-label={`템플릿 ${t.name} 보관함에서 빼기`}
+                      title="보관함에서 뺍니다. 이미 만든 프로젝트는 그대로입니다"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveTemplate(t.id);
+                      }}
+                      style={{ position: "absolute", top: 8, right: 8, color: T.ink3, fontSize: 12, padding: "0 4px", cursor: "pointer" }}
+                    >
+                      ✕
+                    </span>
+                  )}
+                </button>
+              </div>
             ))}
             <button onClick={() => setTemplateId(BLANK)} style={card(templateId === BLANK)}>
               <span style={{ fontWeight: 600, fontSize: 13 }}>빈 프로젝트</span>
