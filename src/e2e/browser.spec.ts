@@ -83,14 +83,63 @@ test("활동을 추가하고 되돌린다", async ({ page }) => {
   await expect(undo).toBeDisabled();
 });
 
-test("이어 친 글자는 되돌리기 한 걸음이다", async ({ page }) => {
+test("이름은 Enter 에서 한 번에 확정되고, 되돌리기도 한 걸음이다", async ({ page }) => {
   await select(page, "사양서 작성");
   const name = page.locator("aside input").first();
   await name.fill("사양서 작성 v2");
-  await expect(name).toHaveValue("사양서 작성 v2");
+  // 아직 초안이다 — 지도에는 옛 이름
+  await expect(page.locator("svg title", { hasText: "사양서 작성 v2" })).toHaveCount(0);
+  await name.press("Enter");
+  await expect(page.locator("svg title", { hasText: "사양서 작성 v2" })).not.toHaveCount(0);
 
   await page.keyboard.press("Control+z");
   await expect(name).toHaveValue("사양서 작성");
+});
+
+/**
+ * 글자마다 core 로 보내던 때는 빈 이름을 거절당해 **칸을 비울 수 없었다** — 전체 선택 후 Backspace 가
+ * 오류 배너와 함께 튕겨 나갔다(2026-09-17). 이제 빈 값은 확정하지 않고 되돌아온다.
+ */
+test("이름 칸을 비우면 오류 없이 원래 이름으로 돌아온다", async ({ page }) => {
+  await select(page, "사양서 작성");
+  const name = page.locator("aside input").first();
+  await name.fill("");
+  await expect(name).toHaveValue("");
+  await name.press("Enter");
+  await expect(name).toHaveValue("사양서 작성");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // 비운 뒤 새로 적는 것이 본래 하려던 일이다
+  await name.fill("사양서 작성 (개정)");
+  await name.press("Enter");
+  await expect(page.locator("svg title", { hasText: "사양서 작성 (개정)" })).not.toHaveCount(0);
+});
+
+test("+ 활동 추가는 선택한 활동의 후행으로 붙고 이름부터 적게 한다", async ({ page }) => {
+  await select(page, "장비 제작");
+  await page.getByRole("button", { name: "+ 활동 추가" }).click();
+
+  const name = page.locator("aside input").first();
+  await expect(name).toHaveValue("새 활동");
+  await expect(name).toBeFocused();
+  await name.fill("제작 완료 보고");
+  await name.press("Enter");
+
+  // 선행 (1) 에 방금 선택했던 활동이 있다
+  const predecessors = page.locator("aside").getByText(/^선행 \(1\)/);
+  await expect(predecessors).toBeVisible();
+  await expect(page.locator("aside").getByRole("button", { name: "장비 제작" })).toBeVisible();
+});
+
+test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
+  await select(page, "예비품 확보 계획");
+  await page.getByRole("button", { name: "활동 삭제" }).click();
+  await expect(page.locator("aside").getByText(/함께 사라집니다/)).toBeVisible();
+  await page.getByRole("button", { name: "지웁니다" }).click();
+
+  await expect(page.locator("svg title", { hasText: "예비품 확보 계획" })).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("svg title", { hasText: "예비품 확보 계획" })).toHaveCount(1);
 });
 
 test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async ({ page }) => {

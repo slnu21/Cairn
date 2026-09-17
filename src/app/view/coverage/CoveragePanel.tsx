@@ -26,6 +26,7 @@ import {
   updatePhase,
   updateTemplateItem,
 } from "../../core/edit";
+import { DraftInput } from "../DraftInput";
 import { T } from "../theme";
 
 export interface CoveragePanelProps {
@@ -247,15 +248,10 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                     <tr>
                       <td style={cell}>
                         {editing ? (
-                          <input
+                          <DraftInput
                             value={row.name}
                             aria-label={`${TERM.templateItem} 이름`}
-                            onChange={(e) =>
-                              apply(
-                                () => updateTemplateItem(doc, row.templateItemId, { name: e.target.value }),
-                                `titem:${row.templateItemId}`,
-                              )
-                            }
+                            onCommit={(name) => apply(() => updateTemplateItem(doc, row.templateItemId, { name }))}
                             style={itemName}
                           />
                         ) : row.activityId ? (
@@ -298,27 +294,6 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                             {ADOPTION_LABEL.undecided}
                           </button>
                         </span>
-                        {isAsking && (
-                          <span style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                            <input
-                              autoFocus
-                              value={asking.reason}
-                              placeholder="왜 해당없음인가"
-                              onChange={(e) => setAsking({ ...asking, reason: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") decide(row, "na", asking.reason);
-                                if (e.key === "Escape") setAsking(null);
-                              }}
-                              style={{ flex: 1, minWidth: 0, border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit", fontSize: 12 }}
-                            />
-                            <button
-                              onClick={() => decide(row, "na", asking.reason)}
-                              style={{ ...choice(false), borderRadius: 5 }}
-                            >
-                              확인
-                            </button>
-                          </span>
-                        )}
                       </td>
 
                       <td style={{ ...cell, color: T.ink3, fontSize: 11.5 }}>
@@ -348,9 +323,38 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                       </td>
 
                       <td style={{ ...cell, color: T.ink2 }}>
-                        {row.state === "na" && row.naReason}
-                        {row.state === "undecided" && (
-                          <span style={pill("undecided")}>{DECISION_NEEDED}</span>
+                        {/* 사유는 사유 열에 적는다 — 결정 열(20%)에 끼우면 세 글자 넘게 못 본다 */}
+                        {isAsking ? (
+                          <span style={{ display: "flex", gap: 6, maxWidth: 520 }}>
+                            <input
+                              autoFocus
+                              value={asking.reason}
+                              placeholder="왜 해당없음인가 — 예: 국내 업체 조달, 통관 없음"
+                              aria-label="해당없음 사유"
+                              onChange={(e) => setAsking({ ...asking, reason: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") decide(row, "na", asking.reason);
+                                if (e.key === "Escape") setAsking(null);
+                              }}
+                              style={{ flex: 1, minWidth: 0, border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit", fontSize: 12 }}
+                            />
+                            <button
+                              onClick={() => decide(row, "na", asking.reason)}
+                              style={{ ...choice(false), borderRadius: 5 }}
+                            >
+                              확인
+                            </button>
+                            <button onClick={() => setAsking(null)} style={{ ...choice(false), borderRadius: 5 }}>
+                              취소
+                            </button>
+                          </span>
+                        ) : (
+                          <>
+                            {row.state === "na" && row.naReason}
+                            {row.state === "undecided" && (
+                              <span style={pill("undecided")}>{DECISION_NEEDED}</span>
+                            )}
+                          </>
                         )}
                       </td>
 
@@ -480,9 +484,10 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect }: C
                 }}
               >
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: phase.color, flex: "0 0 10px" }} />
-                <input
+                <DraftInput
                   value={phase.name}
-                  onChange={(e) => apply(() => updatePhase(doc, phase.id, { name: e.target.value }), `phase:${phase.id}`)}
+                  aria-label="단계 이름"
+                  onCommit={(name) => apply(() => updatePhase(doc, phase.id, { name }))}
                   style={{
                     border: `1px solid transparent`,
                     borderRadius: 5,

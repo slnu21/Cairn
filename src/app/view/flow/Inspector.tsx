@@ -7,7 +7,7 @@
  * 문서를 바꾸는 규칙은 전부 `core/edit` · `core/decisions` 에 있다. 여기서는 부르기만 한다.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   addGateCriterion,
   removeGateCriterion,
@@ -40,7 +40,10 @@ import {
   updateFileRef,
   updateLink,
 } from "../../core/edit";
+import { formatShort } from "../../core/date";
 import type { ScheduleResult } from "../../core/schedule";
+import { knownOwners, knownParties } from "../../core/suggest";
+import { DraftInput, DraftNumber } from "../DraftInput";
 import { T } from "../theme";
 import { ChecklistEditor } from "./ChecklistEditor";
 import { FileLinks } from "./FileLinks";
@@ -59,6 +62,12 @@ export interface InspectorProps {
   canLinkFiles: boolean;
   onPickFilePath: () => Promise<string | null>;
   onOpenFilePath: (path: string) => Promise<void>;
+  /**
+   * 이름 칸에 포커스를 줄 활동. 방금 만든 활동은 이름부터 적게 한다 — `"새 활동"` 을 두 번 클릭해
+   * 고르는 대신 바로 타이핑. 포커스를 주고 나면 `onNameFocused` 로 알린다.
+   */
+  focusNameFor?: string | null;
+  onNameFocused?: () => void;
 }
 
 // 라벨은 전부 `core/labels` 에서 온다 — 여기서 사전을 또 들면 점검·표·내보내기와 갈라진다.
@@ -115,6 +124,8 @@ export function Inspector({
   canLinkFiles,
   onPickFilePath,
   onOpenFilePath,
+  focusNameFor = null,
+  onNameFocused,
 }: InspectorProps) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<"pred" | "succ" | null>(null);
@@ -122,9 +133,25 @@ export function Inspector({
   /** 열기에 실패한 파일 경로. 오류를 누른 자리에서도 보여 주려고 따로 들고 있다. */
   const [missingFile, setMissingFile] = useState<string | null>(null);
   const [naReason, setNaReason] = useState("");
+  /** 확인이 필요한 일. 네이티브 `confirm()` 은 스타일도 e2e 도 안 되므로 패널 안에서 묻는다. */
+  const [confirming, setConfirming] = useState<{ kind: "delete" } | { kind: "kind"; next: ActivityKind } | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const activity = selectedId ? doc.activities.find((a) => a.id === selectedId) : undefined;
   const s = selectedId ? result.byId[selectedId] : undefined;
+
+  // 방금 만든 활동이면 이름부터 적게 한다
+  useEffect(() => {
+    if (!focusNameFor || focusNameFor !== selectedId) return;
+    nameRef.current?.focus();
+    nameRef.current?.select();
+    onNameFocused?.();
+  }, [focusNameFor, selectedId, onNameFocused]);
+
+  // 다른 활동으로 옮기면 묻던 것은 접는다 — 남의 활동에 "지웁니다"가 떠 있으면 안 된다
+  useEffect(() => {
+    setConfirming(null);
+  }, [selectedId]);
 
   const apply = (fn: () => CairnDoc, mergeKey?: string) => {
     try {
@@ -132,6 +159,7 @@ export function Inspector({
       setError(null);
       setAdding(null);
       setNaFor(null);
+      setConfirming(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -165,12 +193,25 @@ export function Inspector({
   const linked = Boolean(activity.templateItemId);
   const milestone = activity.kind === "milestone";
 
+  // 이을 수 있는 활동을 **단계별로, 착수일 순으로** 보인다 — 27개를 이름만 나열하면 어느 단계의
+  // 무엇인지 알 수 없다. 해당없음(일정에 없음)은 빼지 않는다 — 결정을 되돌리면 일정에 들어온다.
+  const phases = [...doc.phases].sort((a, b) => a.order - b.order);
   const connectable = doc.activities.filter(
     (a) =>
       a.id !== activity.id &&
       !predecessors.some((l) => l.from === a.id) &&
       !successors.some((l) => l.to === a.id),
   );
+  const connectableByPhase = phases
+    .map((p) => ({
+      phase: p,
+      items: connectable
+        .filter((a) => a.phaseId === p.id)
+        .sort((a, b) => (result.byId[a.id]?.es ?? "").localeCompare(result.byId[b.id]?.es ?? "")),
+    }))
+    .filter((g) => g.items.length > 0);
+  const owners = knownOwners(doc);
+  const parties = knownParties(doc);
 
   const chain = (links: typeof predecessors, key: "from" | "to") => (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -206,10 +247,9 @@ export function Inspector({
               </select>
               <label style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11.5, color: T.ink3 }} title={TERM.lagHint}>
                 {TERM.lag}
-                <input
-                  type="number"
+                <DraftNumber
                   value={l.lag}
-                  onChange={(e) => apply(() => updateLink(doc, l.id, { lag: Number(e.target.value) }), `lag:${l.id}`)}
+                  onCommit={(lag) => apply(() => updateLink(doc, l.id, { lag }))}
                   style={{ ...input, width: 52, padding: "2px 4px", fontSize: 11.5 }}
                   aria-label={`${TERM.lag} (근무일)`}
                 />
@@ -236,36 +276,33 @@ export function Inspector({
       style={{ ...input, marginTop: 4 }}
     >
       <option value="">활동 고르기…</option>
-      {connectable.map((a) => (
-        <option key={a.id} value={a.id}>{a.name}</option>
+      {connectableByPhase.map(({ phase, items }) => (
+        <optgroup key={phase.id} label={phase.name}>
+          {items.map((a) => {
+            const es = result.byId[a.id]?.es;
+            return (
+              <option key={a.id} value={a.id}>
+                {a.name}{es ? ` · ${formatShort(es)}` : ""}
+              </option>
+            );
+          })}
+        </optgroup>
       ))}
     </select>
   );
 
   return (
     <aside style={shell}>
-      <input
+      <DraftInput
+        ref={nameRef}
         value={activity.name}
-        onChange={(e) => apply(() => updateActivity(doc, activity.id, { name: e.target.value }), `name:${activity.id}`)}
+        aria-label="활동 이름"
+        onCommit={(name) => apply(() => updateActivity(doc, activity.id, { name }))}
         style={{ ...input, fontSize: 15, fontWeight: 600, padding: "5px 8px", marginBottom: 4, letterSpacing: "-0.015em" }}
       />
       <div style={{ fontSize: 11.5, color: T.ink3, marginBottom: 12, display: "flex", gap: 8 }}>
         <span>{activity.id}</span>
         {linked && <span>{TERM.templateItem}</span>}
-        <button
-          onClick={() => {
-            if (confirm(`'${activity.name}' 을(를) 지웁니다. 걸려 있던 연결과 게이트도 함께 사라집니다.`)) {
-              apply(() => {
-                const next = removeActivity(doc, activity.id);
-                onSelect(null);
-                return next;
-              });
-            }
-          }}
-          style={{ ...smallButton, marginLeft: "auto", color: T.critical }}
-        >
-          활동 삭제
-        </button>
       </div>
 
       {/* 인스펙터는 세로로 길어서 아래쪽(파일·메모)에서 누른 오류가 위에 뜨면 화면 밖이다.
@@ -309,8 +346,10 @@ export function Inspector({
             value={activity.kind}
             onChange={(e) => {
               const next = e.target.value as ActivityKind;
+              // 조건이 있는 게이트를 다른 종류로 바꾸면 조건이 사라진다 — 먼저 묻는다
               if (activity.kind === "gate" && (gate?.criteria.length ?? 0) > 0) {
-                if (!confirm(`통과 조건 ${gate!.criteria.length}건이 함께 사라집니다. 계속할까요?`)) return;
+                setConfirming({ kind: "kind", next });
+                return;
               }
               apply(() => setActivityKind(doc, activity.id, next));
             }}
@@ -322,6 +361,22 @@ export function Inspector({
             ))}
           </select>
         </Field>
+        {confirming?.kind === "kind" && (
+          <div style={confirmBox}>
+            <span>
+              {KIND_LABEL[confirming.next]}으로 바꾸면 통과 조건 <b>{gate?.criteria.length ?? 0}건</b>이 함께 사라집니다.
+            </span>
+            <span style={{ display: "flex", gap: 4, marginTop: 5 }}>
+              <button
+                onClick={() => apply(() => setActivityKind(doc, activity.id, confirming.next))}
+                style={{ ...smallButton, color: T.critical }}
+              >
+                바꿉니다
+              </button>
+              <button onClick={() => setConfirming(null)} style={smallButton}>그만둡니다</button>
+            </span>
+          </div>
+        )}
 
         <Field label="상태">
           <select
@@ -337,12 +392,12 @@ export function Inspector({
 
         <Field label="기간">
           <span style={{ display: "flex", gap: 6 }}>
-            <input
-              type="number"
+            <DraftNumber
               min={0}
               value={activity.duration}
               disabled={milestone}
-              onChange={(e) => apply(() => updateActivity(doc, activity.id, { duration: Number(e.target.value) }), `duration:${activity.id}`)}
+              aria-label="기간"
+              onCommit={(duration) => apply(() => updateActivity(doc, activity.id, { duration }))}
               style={{ ...input, width: 64, ...(milestone ? { background: T.surfaceAlt, color: T.ink3 } : {}) }}
               title={milestone ? "마일스톤은 기간이 0이다" : undefined}
             />
@@ -379,6 +434,7 @@ export function Inspector({
           <input
             value={activity.owner ?? ""}
             placeholder="예: 생산기술 김OO"
+            list="cairn-owners"
             onChange={(e) => apply(() => updateActivity(doc, activity.id, { owner: e.target.value }), `owner:${activity.id}`)}
             style={input}
           />
@@ -388,10 +444,18 @@ export function Inspector({
           <input
             value={activity.party ?? ""}
             placeholder="외부 수행 업체"
+            list="cairn-parties"
             onChange={(e) => apply(() => updateActivity(doc, activity.id, { party: e.target.value }), `party:${activity.id}`)}
             style={input}
           />
         </Field>
+        {/* 같은 템플릿으로 여러 프로젝트를 돌리면 같은 이름을 매번 다시 적는다 — 문서에 있는 값을 후보로 */}
+        <datalist id="cairn-owners">
+          {owners.map((o) => <option key={o} value={o} />)}
+        </datalist>
+        <datalist id="cairn-parties">
+          {parties.map((p) => <option key={p} value={p} />)}
+        </datalist>
 
         <Field label={TERM.deadline}>
           <input
@@ -568,9 +632,53 @@ export function Inspector({
         onChange={(e) => apply(() => updateActivity(doc, activity.id, { notes: e.target.value }), `notes:${activity.id}`)}
         style={{ ...input, resize: "vertical", lineHeight: 1.5 }}
       />
+
+      {/* 삭제는 맨 아래 — 이름 바로 밑에 두면 이름을 고치러 온 손이 스친다 */}
+      <div style={{ marginTop: 22, paddingTop: 12, borderTop: `1px solid ${T.ruleFaint}` }}>
+        {confirming?.kind === "delete" ? (
+          <div style={confirmBox}>
+            <span>
+              <b>‘{activity.name}’</b>을(를) 지웁니다. 연결 {predecessors.length + successors.length}건
+              {gate ? ` · 통과 조건 ${gate.criteria.length}건` : ""}이 함께 사라집니다. 되돌리기(Ctrl+Z)는 됩니다.
+            </span>
+            <span style={{ display: "flex", gap: 4, marginTop: 5 }}>
+              <button
+                onClick={() =>
+                  apply(() => {
+                    const next = removeActivity(doc, activity.id);
+                    onSelect(null);
+                    return next;
+                  })
+                }
+                style={{ ...smallButton, color: T.critical }}
+              >
+                지웁니다
+              </button>
+              <button onClick={() => setConfirming(null)} style={smallButton}>그만둡니다</button>
+            </span>
+          </div>
+        ) : (
+          <button onClick={() => setConfirming({ kind: "delete" })} style={{ ...smallButton, color: T.critical }}>
+            활동 삭제
+          </button>
+        )}
+      </div>
     </aside>
   );
 }
+
+const confirmBox: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  margin: "4px 0 2px",
+  padding: "7px 10px",
+  borderRadius: 6,
+  fontSize: 12,
+  lineHeight: 1.5,
+  background: "#FCF3F1",
+  border: "1px solid #E8C9C4",
+  color: T.ink2,
+};
 
 const shell: React.CSSProperties = {
   background: T.surface,

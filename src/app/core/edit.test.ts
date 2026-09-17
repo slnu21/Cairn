@@ -64,6 +64,20 @@ describe("활동 추가", () => {
     expect(() => addActivity(blank, { phaseId: "없음", name: "x" })).toThrow(/단계/);
   });
 
+  it("`after` 를 주면 그 활동의 후행(FS)으로 붙는다 — 만든 순간 앞 활동 뒤에 선다", () => {
+    const first = addActivity(blank, { phaseId: "P1", name: "앞 일", duration: 5 });
+    const second = addActivity(first.doc, { phaseId: "P1", name: "뒷 일", after: first.id });
+    const link = second.doc.links.find((l) => l.from === first.id && l.to === second.id);
+    expect(link).toMatchObject({ type: "FS", lag: 0 });
+    const s = schedule(second.doc);
+    expect(s.byId[second.id].es > s.byId[first.id].ef).toBe(true);
+    expect(() => validate(second.doc)).not.toThrow();
+  });
+
+  it("`after` 가 없는 활동이면 거절한다 — 조용히 홀로 두지 않는다", () => {
+    expect(() => addActivity(blank, { phaseId: "P1", name: "x", after: "없음" })).toThrow(/활동을 찾을 수 없다/);
+  });
+
   it("원본을 건드리지 않는다", () => {
     addActivity(blank, { phaseId: "P1", name: "현장 답사" });
     expect(blank.activities).toHaveLength(0);
