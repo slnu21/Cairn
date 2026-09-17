@@ -20,6 +20,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $pkgPath = Join-Path $root 'src\package.json'
 $confPath = Join-Path $root 'src\src-tauri\tauri.conf.json'
 $cargoPath = Join-Path $root 'src\src-tauri\Cargo.toml'
+$lockPath = Join-Path $root 'src\package-lock.json'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 if ($Set) {
@@ -42,7 +43,19 @@ $cargo = [System.IO.File]::ReadAllText($cargoPath)
 $cargo = [regex]::Replace($cargo, '(?m)^(version\s*=\s*")[^"]+(")', "`${1}$version`${2}", 1)
 [System.IO.File]::WriteAllText($cargoPath, $cargo, $utf8)
 
+# package-lock.json — 최상위 "version" 과 packages[""].version 두 자리. v0.9.0 때 여기가 어긋났다.
+# 둘 다 파일 앞머리에 있고 그 뒤로는 의존성 버전이라, 처음 두 개만 바꾼다.
+# 정적 [regex]::Replace 의 넷째 인자는 횟수가 아니라 RegexOptions 다 — 2 를 주면 Multiline 이 되어
+# 의존성 버전 166개까지 전부 바뀐다(2026-09-18 에 실제로 그랬다). 인스턴스의 Replace(input, repl, count) 를 쓴다.
+$lockRe = [regex]'(?m)^(\s*"version"\s*:\s*")[^"]+(")'
+$lock = [System.IO.File]::ReadAllText($lockPath)
+$lock = $lockRe.Replace($lock, "`${1}$version`${2}", 2)
+[System.IO.File]::WriteAllText($lockPath, $lock, $utf8)
+
 Write-Output "버전 $version"
 Write-Output ("  package.json      {0}" -f (Get-Content $pkgPath -Raw | ConvertFrom-Json).version)
 Write-Output ("  tauri.conf.json   {0}" -f (Get-Content $confPath -Raw | ConvertFrom-Json).version)
 Write-Output ("  Cargo.toml        {0}" -f ((Select-String -Path $cargoPath -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value))
+# ConvertFrom-Json 은 packages 의 빈 키("")를 못 받는다(PS 5.1) — 정규식으로 읽는다
+$lockVersions = [regex]::Matches([System.IO.File]::ReadAllText($lockPath), '(?m)^\s*"version"\s*:\s*"([^"]+)"') | Select-Object -First 2 | ForEach-Object { $_.Groups[1].Value }
+Write-Output ("  package-lock.json {0}" -f ($lockVersions -join ' / '))
