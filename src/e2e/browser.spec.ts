@@ -192,6 +192,53 @@ test("한국 공휴일을 넣으면 종료 예정이 밀린다", async ({ page }
   await expect(fill).toBeEnabled();
 });
 
+/**
+ * 템플릿 보관함. v0.11 까지 저장한 템플릿은 상태에만 있어 **새로고침하면 사라졌다** — 같은 템플릿으로
+ * 여러 프로젝트를 만들려면 매번 파일을 다시 찾아야 했다. 보관함은 앱 데이터(브라우저는 localStorage)에 남는다.
+ */
+test("템플릿으로 저장하면 보관함에 남고, 새로고침해도 새 프로젝트 대화상자에 보인다", async ({ page }) => {
+  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
+
+  const dialog = page.getByRole("dialog", { name: "템플릿으로 저장" });
+  await expect(dialog.getByText(/v1으로 보관합니다/)).toBeVisible();
+  await dialog.getByPlaceholder("예: 설비 도입 표준").fill("내 설비 표준");
+  await dialog.getByPlaceholder("어떤 프로젝트에 쓰는 표준인지 한 줄").fill("우리 회사 설비 도입 절차");
+  await dialog.getByRole("button", { name: "보관함에 저장" }).click();
+  await expect(page.getByText(/'내 설비 표준' v1 을\(를\) 보관함에 저장했습니다/)).toBeVisible();
+
+  // 새로고침 — 상태가 아니라 보관함에 있어야 살아남는다
+  await page.reload();
+  await expect(tab(page, "흐름도")).toBeVisible();
+  await page.getByRole("button", { name: "새 프로젝트" }).click();
+  const card = page.getByRole("button", { name: "템플릿 내 설비 표준", exact: true });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("우리 회사 설비 도입 절차");
+
+  // 보관함에서 빼면 사라진다
+  await page.getByRole("button", { name: "템플릿 내 설비 표준 보관함에서 빼기" }).click();
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+test("보관함 템플릿으로 만든 프로젝트를 다시 템플릿으로 저장하면 다음 판이 된다", async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
+  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
+  await page.getByRole("dialog").getByPlaceholder("예: 설비 도입 표준").fill("판 올리기 표준");
+  await page.getByRole("button", { name: "보관함에 저장" }).click();
+  await expect(page.getByText(/'판 올리기 표준' v1/)).toBeVisible();
+
+  // 방금 저장한 프로젝트는 그 판의 인스턴스다 — 다시 저장하면 v2
+  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
+  const dialog = page.getByRole("dialog", { name: "템플릿으로 저장" });
+  await expect(dialog.getByPlaceholder("예: 설비 도입 표준")).toHaveValue("판 올리기 표준");
+  await expect(dialog.getByText(/v2으로 보관합니다/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
+});
+
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
   await select(page, "예비품 확보 계획");
   await page.getByRole("button", { name: "활동 삭제" }).click();

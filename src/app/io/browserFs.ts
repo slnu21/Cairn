@@ -12,6 +12,7 @@ import {
   type OpenedFile,
   type SaveTarget,
 } from "./FileAdapter";
+import { APP_DATA } from "./FileAdapter";
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 interface FsaWritable {
@@ -26,7 +27,8 @@ interface FsaFileHandle {
 type OpenPicker = (opts?: Record<string, unknown>) => Promise<FsaFileHandle[]>;
 type SavePicker = (opts?: Record<string, unknown>) => Promise<FsaFileHandle>;
 
-const RECENT_KEY = "cairn.recent";
+/** localStorage 키 접두. `cairn.recent.json` 처럼 앱 데이터 파일 이름이 그대로 뒤에 붙는다. */
+const STORAGE_PREFIX = "cairn.";
 
 const pickerTypes = (kind: FileKind) => [
   { description: kind.name, accept: { [kind.mime]: [`.${kind.extension}`] } },
@@ -179,16 +181,24 @@ export function createBrowserAdapter(): FileAdapter {
     },
 
     async readRecent(): Promise<RecentEntry[]> {
-      try {
-        return parseRecent(localStorage.getItem(RECENT_KEY) ?? "[]");
-      } catch {
-        return [];
-      }
+      return parseRecent((await this.readAppData(APP_DATA.recent)) ?? "[]");
     },
 
     async writeRecent(list: readonly RecentEntry[]): Promise<void> {
+      await this.writeAppData(APP_DATA.recent, serializeRecent(list));
+    },
+
+    async readAppData(name: string): Promise<string | null> {
       try {
-        localStorage.setItem(RECENT_KEY, serializeRecent(list));
+        return localStorage.getItem(`${STORAGE_PREFIX}${name}`);
+      } catch {
+        return null;
+      }
+    },
+
+    async writeAppData(name: string, contents: string): Promise<void> {
+      try {
+        localStorage.setItem(`${STORAGE_PREFIX}${name}`, contents);
       } catch {
         /* 사생활 보호 모드 등에서 막힌다. 편의 기능이므로 넘어간다 */
       }

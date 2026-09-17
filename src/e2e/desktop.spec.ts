@@ -144,6 +144,35 @@ test.describe("데스크톱 (Tauri 경계)", () => {
   });
 
   /**
+   * 앱 데이터(최근 목록·템플릿 보관함)는 앱 데이터 폴더의 파일이다. 브라우저는 localStorage 라 이 경로를
+   * 타지 않는다 — 여기가 깨지면 보관함이 데스크톱에서만 조용히 비어 있다. 이름 검증(경로 탈출 거절)도 본다.
+   */
+  test("read_app_data / write_app_data 는 이름으로 왕복하고, 경로가 섞인 이름은 거절한다", async () => {
+    const result = await page.evaluate(async () => {
+      const invoke = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke;
+      const name = "e2e-probe.json";
+      const payload = JSON.stringify({ at: Date.now() });
+      await invoke("write_app_data", { name, contents: payload });
+      const back = await invoke("read_app_data", { name });
+      const missing = await invoke("read_app_data", { name: "e2e-never-written.json" });
+      let rejected: string | null = null;
+      try {
+        await invoke("write_app_data", { name: "../escape.json", contents: "x" });
+      } catch (e) {
+        rejected = String(e);
+      }
+      return { back, payload, missing, rejected };
+    });
+    expect(result.back).toBe(result.payload);
+    expect(result.missing).toBeNull();
+    expect(result.rejected, "경로가 섞인 이름을 받아들였다").toMatch(/잘못됐다/);
+  });
+
+  /**
    * **사용자가 빈 장을 받은 자리가 여기다.** 엔진은 브라우저와 같지만 실제로 인쇄하는 곳은
    * WebView2 이고, v0.7·v0.8 의 교훈대로 확인하지 않은 자리에서 버그가 난다. 대화상자는
    * 네이티브라 못 보므로 **어느 문서로 인쇄하러 가는지**까지 본다.

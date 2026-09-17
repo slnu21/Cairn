@@ -12,7 +12,7 @@ import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
-import { addActivity, clearBaseline, renameBaseline, setBaseline, updateProject } from "./core/edit";
+import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
   canRedo,
@@ -26,22 +26,28 @@ import { ADOPTION_LABEL, TERM, VIEW_LABEL } from "./core/labels";
 import { schedule } from "./core/schedule";
 import { toProjectTemplate, type ProjectTemplate } from "./core/template";
 import {
+  APP_DATA,
   fileAdapter,
   IMAGE_FILE,
   parseDoc,
+  parseLibrary,
   parseTemplate,
   pushRecent,
   removeRecent,
+  removeTemplate,
   serializeDoc,
+  serializeLibrary,
   serializeTemplate,
   SUMMARY_FILE,
   TEMPLATE_FILE,
   toExportFileName,
   toFileName,
   toTemplateFileName,
+  upsertTemplate,
   type RecentEntry,
 } from "./io";
 import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
+import { SaveTemplateDialog } from "./view/dialogs/SaveTemplateDialog";
 import { DraftInput } from "./view/DraftInput";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { printHtml } from "./view/export/print";
@@ -105,7 +111,9 @@ export function App() {
   const [showUndecided, setShowUndecided] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
-  const [importedTemplates, setImportedTemplates] = useState<ProjectTemplate[]>([]);
+  const [showSaveTemplate, setShowSaveTemplate] = useState(false);
+  /** 템플릿 보관함. 앱 데이터에 남는다 — 상태에만 두면 껐다 켤 때 사라진다(v0.11 까지 그랬다). */
+  const [library, setLibrary] = useState<ProjectTemplate[]>([]);
   // 툴바 드롭다운은 한 번에 하나만 열린다. 둘을 각각 boolean 으로 두면 언젠가 같이 열린다.
   const [menu, setMenu] = useState<"file" | "export" | "baseline" | null>(null);
   const [baselineLabel, setBaselineLabel] = useState("");
@@ -115,7 +123,16 @@ export function App() {
 
   useEffect(() => {
     void adapter.readRecent().then(setRecent);
+    void adapter.readAppData(APP_DATA.templates).then((json) => setLibrary(parseLibrary(json)));
   }, [adapter]);
+
+  const persistLibrary = useCallback(
+    async (next: ProjectTemplate[]) => {
+      setLibrary(next);
+      await adapter.writeAppData(APP_DATA.templates, serializeLibrary(next));
+    },
+    [adapter],
+  );
 
   const result = useMemo(() => schedule(doc, { today }), [doc, today]);
   const cov = useMemo(() => coverage(doc), [doc]);
@@ -296,25 +313,35 @@ export function App() {
     }
   };
 
-  const saveAsTemplate = async () => {
+  /**
+   * 이 프로젝트가 나온 템플릿이 **보관함에** 있으면 같은 id 로 다음 판을 낸다. 내장 템플릿에서 왔거나
+   * 처음이면 새 id — 내장 id 를 그대로 쓰면 보관함의 것이 내장과 같은 이름으로 나란히 서서 헷갈린다.
+   */
+  const libraryOrigin = library.find((t) => t.id === doc.project.templateRef?.id) ?? null;
+  const nextTemplateMeta = {
+    id: libraryOrigin ? libraryOrigin.id : `custom-${Date.now().toString(36)}`,
+    version: libraryOrigin ? libraryOrigin.version + 1 : 1,
+  };
+
+  const saveAsTemplate = async (input: { name: string; description: string; exportFile: boolean }) => {
     if (busy.current) return;
     busy.current = true;
+    setShowSaveTemplate(false);
     try {
-      const template = toProjectTemplate(doc, {
-        id: doc.project.templateRef?.id ?? `custom-${Date.now()}`,
-        name: doc.project.name,
-        version: (doc.project.templateRef?.version ?? 0) + 1,
-        description: `${doc.project.name} 에서 뽑은 템플릿`,
-      });
-      const saved = await adapter.save(
-        { path: null, suggestedName: toTemplateFileName(template.name) },
-        serializeTemplate(template),
-        TEMPLATE_FILE,
-      );
-      if (saved) {
-        setImportedTemplates((prev) => [...prev.filter((t) => t.id !== template.id), template]);
-        setNote({ kind: "ok", text: `템플릿으로 저장했습니다 · ${TERM.templateItem} ${template.items.length}개` });
+      const template = toProjectTemplate(doc, { ...nextTemplateMeta, name: input.name, description: input.description });
+      await persistLibrary(upsertTemplate(library, template));
+      // 이 순간 프로젝트는 그 판의 인스턴스다 — 뒤에 표준이 바뀌었을 때의 기준점
+      edit(setTemplateRef(doc, { id: template.id, version: template.version }));
+      let where = "보관함에";
+      if (input.exportFile) {
+        const saved = await adapter.save(
+          { path: null, suggestedName: toTemplateFileName(template.name) },
+          serializeTemplate(template),
+          TEMPLATE_FILE,
+        );
+        if (saved) where = "보관함과 파일에";
       }
+      setNote({ kind: "ok", text: `'${template.name}' v${template.version} 을(를) ${where} 저장했습니다 · ${TERM.templateItem} ${template.items.length}개` });
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
     } finally {
@@ -414,16 +441,23 @@ export function App() {
     }
   };
 
+  /** 가져온 템플릿은 보관함에 들어간다 — 다음에 또 파일을 찾지 않아도 된다. */
   const importTemplate = async () => {
     try {
       const opened = await adapter.open(TEMPLATE_FILE);
       if (!opened) return;
       const template = parseTemplate(opened.text);
-      setImportedTemplates((prev) => [...prev.filter((t) => t.id !== template.id), template]);
-      setNote({ kind: "ok", text: `템플릿 '${template.name}' 을(를) 불러왔습니다` });
+      await persistLibrary(upsertTemplate(library, template));
+      setNote({ kind: "ok", text: `템플릿 '${template.name}' v${template.version} 을(를) 보관함에 넣었습니다` });
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
     }
+  };
+
+  const removeFromLibrary = async (id: string) => {
+    const gone = library.find((t) => t.id === id);
+    await persistLibrary(removeTemplate(library, id));
+    if (gone) setNote({ kind: "ok", text: `'${gone.name}' 을(를) 보관함에서 뺐습니다. 이미 만든 프로젝트는 그대로입니다` });
   };
 
   useEffect(() => {
@@ -531,7 +565,7 @@ export function App() {
                   {(
                     [
                       ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true)],
-                      ["템플릿으로 저장", "지금 프로젝트를 템플릿 파일(.cairnt)로", () => void saveAsTemplate()],
+                      ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
                       ["예시 열기", "내장 예시 프로젝트", reset],
                     ] as const
                   ).map(([label, hint, run]) => (
@@ -916,10 +950,20 @@ export function App() {
 
       <NewProjectDialog
         open={showNewProject}
-        extraTemplates={importedTemplates}
+        extraTemplates={library}
         onCancel={() => setShowNewProject(false)}
         onCreate={createProject}
         onImportTemplate={() => void importTemplate()}
+        onRemoveTemplate={(id) => void removeFromLibrary(id)}
+      />
+      <SaveTemplateDialog
+        open={showSaveTemplate}
+        defaultName={libraryOrigin?.name ?? doc.project.name}
+        defaultDescription={libraryOrigin?.description ?? ""}
+        version={nextTemplateMeta.version}
+        itemCount={doc.template.length}
+        onCancel={() => setShowSaveTemplate(false)}
+        onSave={(input) => void saveAsTemplate(input)}
       />
     </main>
   );

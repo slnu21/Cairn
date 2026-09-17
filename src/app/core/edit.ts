@@ -671,6 +671,18 @@ export function updateProject(
   return { ...doc, project };
 }
 
+/**
+ * 이 프로젝트가 어느 템플릿의 몇 판에서 왔는지 적는다. 프로젝트를 템플릿으로 저장하면 그 순간
+ * 프로젝트는 그 판의 인스턴스다 — 뒤에 표준이 개정됐을 때 "어디서부터 달라졌나"의 기준점.
+ */
+export function setTemplateRef(doc: CairnDoc, ref: { id: string; version: number }): CairnDoc {
+  if (!ref.id.trim()) throw new DecisionError("템플릿 id 가 비어 있다");
+  if (!Number.isInteger(ref.version) || ref.version < 1) {
+    throw new DecisionError(`템플릿 판은 1 이상 정수여야 한다: ${ref.version}`);
+  }
+  return { ...doc, project: { ...doc.project, templateRef: { id: ref.id.trim(), version: ref.version } } };
+}
+
 // ── 캘린더 ──────────────────────────────────────────────────────────────────
 
 export interface CalendarPatch {
