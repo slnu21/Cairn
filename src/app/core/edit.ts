@@ -654,13 +654,19 @@ export function updateProject(
     throw new DecisionError(`시작일이 날짜가 아니다: ${patch.start}`);
   }
   const { start, ...head } = patch;
-  return {
-    ...doc,
-    project: {
-      ...doc.project,
-      ...head,
-      ...(head.name !== undefined ? { name: head.name.trim() } : {}),
-      ...(start ? { anchor: { ...doc.project.anchor, start } } : {}),
-    },
+  const project = {
+    ...doc.project,
+    ...head,
+    ...(head.name !== undefined ? { name: head.name.trim() } : {}),
+    ...(start ? { anchor: { ...doc.project.anchor, start } } : {}),
   };
+  // 빈 문자열로 지우는 경우는 필드를 아예 없앤다 — 활동의 담당자와 같은 규칙
+  for (const key of ["code", "owner"] as const) {
+    if (head[key] !== undefined) {
+      const v = head[key]?.trim();
+      if (v) project[key] = v;
+      else delete project[key];
+    }
+  }
+  return { ...doc, project };
 }
