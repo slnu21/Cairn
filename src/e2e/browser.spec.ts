@@ -131,6 +131,40 @@ test("+ 활동 추가는 선택한 활동의 후행으로 붙고 이름부터 �
   await expect(page.locator("aside").getByRole("button", { name: "장비 제작" })).toBeVisible();
 });
 
+test("프로젝트 이름·코드·담당자는 머리에서 제자리 편집한다", async ({ page }) => {
+  const name = page.getByLabel("프로젝트 이름");
+  await expect(name).toHaveValue("A라인 비전검사기 도입");
+  await name.fill("B라인 비전검사기 도입");
+  await name.press("Enter");
+  await expect(name).toHaveValue("B라인 비전검사기 도입");
+
+  const code = page.getByLabel("프로젝트 코드");
+  await code.fill("EQ-2026-099");
+  await code.press("Enter");
+  await expect(code).toHaveValue("EQ-2026-099");
+
+  // 빈 이름은 확정되지 않는다 — 프로젝트 이름은 비울 수 없다
+  await name.fill("");
+  await name.press("Enter");
+  await expect(name).toHaveValue("B라인 비전검사기 도입");
+
+  await page.keyboard.press("Control+z");
+  await expect(code).toHaveValue("EQ-2026-014");
+});
+
+test("새 프로젝트에 코드·담당자를 적으면 머리에 보인다", async ({ page }) => {
+  await page.getByRole("button", { name: "새 프로젝트" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByPlaceholder("예: B라인 검사기 도입").fill("C라인 검사기");
+  await dialog.getByPlaceholder("예: EQ-2026-014").fill("EQ-2026-100");
+  await dialog.getByPlaceholder("예: 김OO").fill("박PM");
+  await dialog.getByRole("button", { name: "만들기" }).click();
+
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("C라인 검사기");
+  await expect(page.getByLabel("프로젝트 코드")).toHaveValue("EQ-2026-100");
+  await expect(page.getByLabel("프로젝트 담당자")).toHaveValue("박PM");
+});
+
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
   await select(page, "예비품 확보 계획");
   await page.getByRole("button", { name: "활동 삭제" }).click();
@@ -180,7 +214,8 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
     page.getByRole("button", { name: "열기", exact: true }).click(),
   ]);
   await chooser.setFiles(FIXTURE);
-  await expect(page.getByText("링크 확인용")).toBeVisible();
+  // 프로젝트 이름은 머리의 편집칸(input)이라 getByText 로는 안 잡힌다
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("링크 확인용");
 
   await select(page, "도면 검토");
 

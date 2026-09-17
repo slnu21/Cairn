@@ -45,11 +45,15 @@ export function NewProjectDialog({
   const templates = [...BUILT_IN_TEMPLATES, ...extraTemplates];
   const [templateId, setTemplateId] = useState<string>(templates[0]?.id ?? BLANK);
   const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [owner, setOwner] = useState("");
   const [start, setStart] = useState<PlainDate>(todayLocal());
 
   useEffect(() => {
     if (!open) return;
     setName("");
+    setCode("");
+    setOwner("");
     setStart(todayLocal());
     setTemplateId(templates[0]?.id ?? BLANK);
     // templates 는 렌더마다 새 배열이라 의존성에 넣지 않는다 — 열릴 때 한 번이면 된다
@@ -72,11 +76,8 @@ export function NewProjectDialog({
 
   const create = () => {
     if (!trimmed) return;
-    onCreate(
-      selected
-        ? instantiateProject(selected, { name: trimmed, start })
-        : blankProject({ name: trimmed, start }),
-    );
+    const head = { name: trimmed, start, code: code.trim() || undefined, owner: owner.trim() || undefined };
+    onCreate(selected ? instantiateProject(selected, head) : blankProject(head));
   };
 
   return (
@@ -163,6 +164,17 @@ export function NewProjectDialog({
               <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>{TERM.start}</span>
               <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={input} />
             </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <label style={{ fontSize: 12.5 }}>
+                <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>코드 <small>(선택)</small></span>
+                <input value={code} placeholder="예: EQ-2026-014" onChange={(e) => setCode(e.target.value)} style={input} />
+              </label>
+              <label style={{ fontSize: 12.5 }}>
+                <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>담당자(PM) <small>(선택)</small></span>
+                <input value={owner} placeholder="예: 김OO" onChange={(e) => setOwner(e.target.value)} style={input} />
+              </label>
+            </div>
 
             {selected && (
               <div style={{ fontSize: 12, color: T.ink2, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 10 }}>

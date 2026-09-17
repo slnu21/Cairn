@@ -12,7 +12,7 @@ import { coverage } from "./core/coverage";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
-import { addActivity, clearBaseline, renameBaseline, setBaseline } from "./core/edit";
+import { addActivity, clearBaseline, renameBaseline, setBaseline, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
   canRedo,
@@ -42,6 +42,7 @@ import {
   type RecentEntry,
 } from "./io";
 import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
+import { DraftInput } from "./view/DraftInput";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { printHtml } from "./view/export/print";
 import { serializeSvg, svgToPng } from "./view/export/svgImage";
@@ -106,7 +107,7 @@ export function App() {
   const [showNewProject, setShowNewProject] = useState(false);
   const [importedTemplates, setImportedTemplates] = useState<ProjectTemplate[]>([]);
   // 툴바 드롭다운은 한 번에 하나만 열린다. 둘을 각각 boolean 으로 두면 언젠가 같이 열린다.
-  const [menu, setMenu] = useState<"export" | "baseline" | null>(null);
+  const [menu, setMenu] = useState<"file" | "export" | "baseline" | null>(null);
   const [baselineLabel, setBaselineLabel] = useState("");
   const menuRef = useRef<HTMLSpanElement>(null);
   const busy = useRef(false);
@@ -216,8 +217,16 @@ export function App() {
   // 그대로 넘기면 스케줄러가 던지고 화면이 죽는다. 완성된 날짜만 받는다.
   const setStart = (start: string) => {
     if (!isPlainDate(start)) return;
-    edit({ ...doc, project: { ...doc.project, anchor: { ...doc.project.anchor, start } } }, "project:start");
-    setDirty(true);
+    edit(updateProject(doc, { start }), "project:start");
+  };
+
+  /** 프로젝트 머리(이름·코드·담당자). 규칙은 `core/edit.updateProject` — 여기서 스프레드로 고치지 않는다. */
+  const editHead = (patch: Parameters<typeof updateProject>[1]) => {
+    try {
+      edit(updateProject(doc, patch));
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
   };
 
   const reset = () => {
@@ -331,7 +340,7 @@ export function App() {
     };
   };
 
-  const openMenu = (which: "export" | "baseline") => {
+  const openMenu = (which: "file" | "export" | "baseline") => {
     setMenu((m) => (m === which ? null : which));
     if (which === "baseline") setBaselineLabel(doc.baseline?.label ?? "");
   };
@@ -457,9 +466,32 @@ export function App() {
       <header style={{ padding: "10px 20px 0", background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
           <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>Cairn</span>
-          <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.015em" }}>
-            {doc.project.name}
-          </span>
+          {/* 이름·코드·담당자는 제자리에서 고친다 — 만든 뒤 바꿀 길이 없었다 */}
+          <DraftInput
+            value={doc.project.name}
+            aria-label="프로젝트 이름"
+            title="프로젝트 이름 — 눌러서 고칩니다"
+            onCommit={(name) => editHead({ name })}
+            style={{ ...headField, fontSize: 16, fontWeight: 600, letterSpacing: "-0.015em", minWidth: 120, maxWidth: 440 }}
+          />
+          <DraftInput
+            value={doc.project.code ?? ""}
+            allowEmpty
+            placeholder="코드"
+            aria-label="프로젝트 코드"
+            title="프로젝트 코드 (예: EQ-2026-014) — 비워도 됩니다"
+            onCommit={(code) => editHead({ code })}
+            style={{ ...headField, minWidth: 64, maxWidth: 200, color: T.ink2 }}
+          />
+          <DraftInput
+            value={doc.project.owner ?? ""}
+            allowEmpty
+            placeholder="PM"
+            aria-label="프로젝트 담당자"
+            title="프로젝트 담당자(PM) — 비워도 됩니다"
+            onCommit={(owner) => editHead({ owner })}
+            style={{ ...headField, minWidth: 48, maxWidth: 160, color: T.ink2 }}
+          />
           {dirty && <span style={{ color: T.critical, fontSize: 12 }}>● 저장 안 됨</span>}
           <span style={{ fontSize: 11.5, color: T.ink3 }}>
             {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
@@ -489,11 +521,37 @@ export function App() {
             </button>
             <button style={button} onClick={() => void doOpen()}>열기</button>
             <button style={button} onClick={() => void doSave(false)}>저장</button>
-            <button style={button} onClick={() => void doSave(true)}>다른 이름으로 저장</button>
-            <button style={button} onClick={() => void saveAsTemplate()} title="지금 프로젝트를 템플릿 파일로 저장합니다">
-              템플릿으로 저장
-            </button>
             <span ref={menuRef} style={{ position: "relative", display: "inline-flex", gap: 6 }}>
+              {/* 자주 안 누르는 파일 동작은 메뉴로 — 버튼 열두 개가 1280px 에서 두 줄로 접혔다 */}
+              <button style={button} onClick={() => openMenu("file")} aria-expanded={menu === "file"} aria-haspopup="menu">
+                파일 ▾
+              </button>
+              {menu === "file" && (
+                <div role="menu" style={{ ...dropdown, width: 232 }}>
+                  {(
+                    [
+                      ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true)],
+                      ["템플릿으로 저장", "지금 프로젝트를 템플릿 파일(.cairnt)로", () => void saveAsTemplate()],
+                      ["예시 열기", "내장 예시 프로젝트", reset],
+                    ] as const
+                  ).map(([label, hint, run]) => (
+                    <button
+                      key={label}
+                      role="menuitem"
+                      style={menuItem}
+                      onClick={() => {
+                        setMenu(null);
+                        run();
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    >
+                      {label}
+                      <span style={menuHint}>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 style={{ ...button, ...(doc.baseline ? { borderColor: T.rule } : {}) }}
                 onClick={() => openMenu("baseline")}
@@ -631,7 +689,6 @@ export function App() {
                 </div>
               )}
             </span>
-            <button style={button} onClick={reset} title="내장 예시 프로젝트를 엽니다">예시 열기</button>
           </span>
         </div>
 
@@ -867,6 +924,35 @@ export function App() {
     </main>
   );
 }
+
+/**
+ * 머리의 제자리 편집칸. 테두리는 포커스에서만 — 평소에는 글자로 보인다.
+ * 폭은 내용에 맞춘다(`field-sizing: content`). `ch` 로 재면 한글이 두 배라 이름이 잘린다.
+ */
+const headField = {
+  border: "1px solid transparent",
+  borderRadius: 5,
+  padding: "2px 6px",
+  font: "inherit",
+  background: "transparent",
+  color: T.ink,
+  outlineColor: "#2B5FA8",
+  fieldSizing: "content",
+} as React.CSSProperties;
+
+/** 툴바 드롭다운의 틀. 세 메뉴(파일·기준 계획·내보내기)가 같은 것을 쓴다. */
+const dropdown: React.CSSProperties = {
+  position: "absolute",
+  top: "calc(100% + 5px)",
+  right: 0,
+  zIndex: 50,
+  padding: 5,
+  background: T.surface,
+  border: `1px solid ${T.rule}`,
+  borderRadius: 7,
+  boxShadow: "0 10px 30px rgba(17,26,35,.2)",
+  textAlign: "left",
+};
 
 const menuItem: React.CSSProperties = {
   display: "block",

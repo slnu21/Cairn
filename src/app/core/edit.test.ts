@@ -236,6 +236,16 @@ describe("프로젝트 머리", () => {
     expect(next.project.calendarId).toBe(doc.project.calendarId);
     expect(next.template).toBe(doc.template);
   });
+
+  it("코드·담당자는 다듬어 넣고, 빈 값이면 필드를 지운다 — 저장 파일에 빈 문자열을 남기지 않는다", () => {
+    const withCode = updateProject(doc, { code: "  EQ-2026-099 ", owner: " 김PM " });
+    expect(withCode.project.code).toBe("EQ-2026-099");
+    expect(withCode.project.owner).toBe("김PM");
+    const cleared = updateProject(withCode, { code: "", owner: "   " });
+    expect("code" in cleared.project).toBe(false);
+    expect("owner" in cleared.project).toBe(false);
+    expect(() => validate(cleared)).not.toThrow();
+  });
 });
 
 describe("편집한 문서는 언제나 검증을 통과한다", () => {
