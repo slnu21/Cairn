@@ -18,8 +18,14 @@ export function fileAdapter(): FileAdapter {
   return cached;
 }
 
-export type { FileAdapter, FileKind, OpenedFile, SaveTarget } from "./FileAdapter";
+export type { FailedFile, FileAdapter, FileKind, OpenedBatch, OpenedFile, SaveTarget } from "./FileAdapter";
 export { APP_DATA, IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export {
+  DASHBOARD_FILES_LIMIT,
+  parseDashboardSources,
+  serializeDashboardSources,
+  type DashboardSources,
+} from "./dashboardSources";
 export { LIBRARY_LIMIT, parseLibrary, removeTemplate, serializeLibrary, upsertTemplate } from "./library";
 export {
   CAIRN_EXTENSION,

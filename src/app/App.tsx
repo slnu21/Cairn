@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attention } from "./core/attention";
 import { compareToBaseline } from "./core/baseline";
 import { coverage } from "./core/coverage";
+import { buildDashboard, dashboardTotals, type DashboardEntry, type DashboardRow } from "./core/dashboard";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
@@ -30,12 +31,14 @@ import {
   APP_DATA,
   fileAdapter,
   IMAGE_FILE,
+  parseDashboardSources,
   parseDoc,
   parseLibrary,
   parseTemplate,
   pushRecent,
   removeRecent,
   removeTemplate,
+  serializeDashboardSources,
   serializeDoc,
   serializeLibrary,
   serializeTemplate,
@@ -45,8 +48,11 @@ import {
   toFileName,
   toTemplateFileName,
   upsertTemplate,
+  type DashboardSources,
+  type OpenedBatch,
   type RecentEntry,
 } from "./io";
+import { DashboardPanel } from "./view/dashboard/DashboardPanel";
 import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
 import { SaveTemplateDialog } from "./view/dialogs/SaveTemplateDialog";
 import { DraftInput } from "./view/DraftInput";
@@ -71,10 +77,11 @@ function nextPaint(): Promise<void> {
   );
 }
 
-type ViewId = "today" | "flow" | "timeline" | "coverage" | "table";
+type ViewId = "today" | "flow" | "timeline" | "coverage" | "table" | "board";
 
+// 현황판은 맨 뒤 — 다섯은 지금 연 문서의 화면이고 현황판만 여러 파일을 본다
 const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = (
-  ["today", "flow", "timeline", "coverage", "table"] as const
+  ["today", "flow", "timeline", "coverage", "table", "board"] as const
 ).map((id) => ({ id, ...VIEW_LABEL[id] }));
 
 const disabledButton: React.CSSProperties = {
@@ -118,6 +125,13 @@ export function App() {
   // 툴바 드롭다운은 한 번에 하나만 열린다. 둘을 각각 boolean 으로 두면 언젠가 같이 열린다.
   const [menu, setMenu] = useState<"file" | "export" | "baseline" | null>(null);
   const [baselineLabel, setBaselineLabel] = useState("");
+  /**
+   * 현황판(v0.15). 여러 파일을 읽기만 한다 — 문서 상태와 완전히 따로다. `entries` 가 `null` 이면 아직
+   * 읽은 적 없음. 읽는 곳(`sources`)은 앱 데이터에 남겨 매일 아침 여덟 개를 다시 고르지 않는다.
+   */
+  const [boardSources, setBoardSources] = useState<DashboardSources | null>(null);
+  const [boardEntries, setBoardEntries] = useState<DashboardEntry[] | null>(null);
+  const [boardLoading, setBoardLoading] = useState(false);
   const menuRef = useRef<HTMLSpanElement>(null);
   const busy = useRef(false);
   const today = useMemo(() => todayLocal(), []);
@@ -125,6 +139,7 @@ export function App() {
   useEffect(() => {
     void adapter.readRecent().then(setRecent);
     void adapter.readAppData(APP_DATA.templates).then((json) => setLibrary(parseLibrary(json)));
+    void adapter.readAppData(APP_DATA.dashboard).then((json) => setBoardSources(parseDashboardSources(json)));
   }, [adapter]);
 
   const persistLibrary = useCallback(
@@ -465,6 +480,75 @@ export function App() {
     if (gone) setNote({ kind: "ok", text: `'${gone.name}' 을(를) 보관함에서 뺐습니다. 이미 만든 프로젝트는 그대로입니다` });
   };
 
+  // ── 현황판 ───────────────────────────────────────────────────────────────
+  /**
+   * 읽는 곳을 읽어 표를 만든다. 못 읽은 파일도 한 줄이다(`buildDashboard`). 지금 연 문서가 저장 대기 중이면
+   * 먼저 저장한다 — 안 그러면 방금 고친 것이 표에 없어 "왜 안 바뀌지"가 된다.
+   */
+  const readBoard = useCallback(
+    async (sources: DashboardSources) => {
+      setBoardLoading(true);
+      try {
+        if (dirty && path) await doSave(false);
+        const batch: OpenedBatch =
+          sources.kind === "folder" ? await adapter.readFolder(sources.path) : await adapter.readPaths(sources.paths);
+        const inputs = [
+          ...batch.files.map((f) => ({ path: f.path, fileName: f.name, text: f.text })),
+          ...batch.failed.map((f) => ({ path: f.path, fileName: f.name, error: f.error })),
+        ];
+        setBoardEntries(buildDashboard(inputs, { today, parse: parseDoc }));
+        setBoardSources(sources);
+        await adapter.writeAppData(APP_DATA.dashboard, serializeDashboardSources(sources));
+      } catch (e) {
+        setNote({ kind: "bad", text: (e as Error).message });
+      } finally {
+        setBoardLoading(false);
+      }
+    },
+    [adapter, dirty, path, doSave, today],
+  );
+
+  const pickBoardFolder = async () => {
+    try {
+      const folder = await adapter.pickFolder();
+      if (folder) await readBoard({ kind: "folder", path: folder });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
+  const pickBoardFiles = async () => {
+    try {
+      const paths = await adapter.pickMany();
+      if (paths) await readBoard({ kind: "files", paths });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
+  /** 행을 누르면 그 파일을 연다 — 고치는 것은 여기서부터다. 아침 순서대로 오늘 화면으로 간다. */
+  const openFromBoard = async (row: DashboardRow) => {
+    try {
+      const opened = await adapter.openPath(row.path);
+      load(opened.text, opened.path, opened.name);
+      setView("today");
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
+  // 현황판에 들어올 때마다 다시 읽는다 — 다른 탭에서 고친 것이 저장됐으면 표도 바뀌어야 한다.
+  // 읽는 곳을 아직 정하지 않았으면 아무것도 하지 않는다. 의존성에 readBoard 를 넣지 않는 이유:
+  // dirty/path 로 바뀌므로 탭에 있는 동안 편집마다 다시 읽게 된다 — 진입 시 한 번이면 된다.
+  const readBoardRef = useRef(readBoard);
+  readBoardRef.current = readBoard;
+  useEffect(() => {
+    if (view === "board" && boardSources) void readBoardRef.current(boardSources);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
+  const boardTotals = useMemo(() => dashboardTotals(boardEntries ?? []), [boardEntries]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -747,7 +831,7 @@ export function App() {
           {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
           {baseDiff && (
             <span title={`${TERM.baseline} ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
-              기준 대비{" "}
+              {TERM.vsBaseline}{" "}
               <b style={{ color: baseDiff.finishShift > 0 ? T.critical : baseDiff.finishShift < 0 ? T.ok : T.ink }}>
                 {baseDiff.finishShift > 0 ? `+${baseDiff.finishShift}` : baseDiff.finishShift}
               </b>
@@ -794,6 +878,9 @@ export function App() {
                   <span style={{ color: T.critical, marginLeft: 5, fontSize: 11, fontWeight: 600 }}>
                     {cov.undecided}
                   </span>
+                )}
+                {v.id === "board" && boardTotals.urgent > 0 && (
+                  <span style={{ color: T.critical, marginLeft: 5 }} title={`지금 볼 것이 있는 프로젝트 ${boardTotals.urgent}개`}>●</span>
                 )}
               </button>
             ))}
@@ -952,6 +1039,20 @@ export function App() {
             diff={baseDiff}
             selectedId={selectedId}
             onSelect={setSelectedId}
+          />
+        )}
+        {view === "board" && (
+          <DashboardPanel
+            entries={boardEntries}
+            sources={boardSources}
+            today={today}
+            loading={boardLoading}
+            canPickFolder={adapter.canPickFolder}
+            currentPath={path}
+            onPickFolder={() => void pickBoardFolder()}
+            onPickFiles={() => void pickBoardFiles()}
+            onReload={() => boardSources && void readBoard(boardSources)}
+            onOpen={(row) => void openFromBoard(row)}
           />
         )}
       </div>

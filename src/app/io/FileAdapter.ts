@@ -14,6 +14,18 @@ export interface OpenedFile {
   text: string;
 }
 
+/** 여러 파일을 읽을 때 못 읽은 것. 하나 때문에 나머지를 버리지 않는다 — 실패도 현황판의 한 줄이다. */
+export interface FailedFile {
+  path: string;
+  name: string;
+  error: string;
+}
+
+export interface OpenedBatch {
+  files: OpenedFile[];
+  failed: FailedFile[];
+}
+
 export interface SaveTarget {
   /** 이미 아는 경로. `null` 이면 "다른 이름으로 저장"이 된다. */
   path: string | null;
@@ -51,9 +63,28 @@ export interface FileAdapter {
    * 그래도 문서에 든 링크는 보여 준다(경로를 읽는 것과 여는 것은 다른 일이다).
    */
   readonly canLinkFiles: boolean;
+  /**
+   * 폴더를 골라 그 안의 파일을 전부 읽을 수 있는 환경인가(현황판). 브라우저는 `false` —
+   * 폴더 대신 파일 여러 개를 고른다.
+   */
+  readonly canPickFolder: boolean;
   /** 사용자가 취소하면 `null`. */
   open(fileKind?: FileKind): Promise<OpenedFile | null>;
   openPath(path: string): Promise<OpenedFile>;
+  /**
+   * 파일 여러 개를 고른다(현황판). 읽지 않고 **경로만** 돌려준다 — 읽는 것은 `readPaths` 다.
+   * 고르는 것과 읽는 것을 나눠야 "다시 읽기"가 대화상자 없이 된다. 취소하면 `null`.
+   */
+  pickMany(fileKind?: FileKind): Promise<string[] | null>;
+  /** 폴더 하나를 고른다. 취소하면 `null`. `canPickFolder` 가 아니면 던진다. */
+  pickFolder(): Promise<string | null>;
+  /** 아는 경로들을 읽는다. 하나가 안 읽혀도 나머지는 온다. */
+  readPaths(paths: readonly string[]): Promise<OpenedBatch>;
+  /**
+   * 폴더 안의 파일(하위 폴더 제외)을 확장자로 골라 전부 읽는다. `.cairn.bak1` 은 확장자가 다르니
+   * 알아서 빠진다. `canPickFolder` 가 아니면 던진다.
+   */
+  readFolder(folder: string, fileKind?: FileKind): Promise<OpenedBatch>;
   /** 사용자가 취소하면 `null`, 저장했으면 확정된 경로. */
   save(target: SaveTarget, text: string, fileKind?: FileKind): Promise<string | null>;
   /**
@@ -86,4 +117,6 @@ export interface FileAdapter {
 export const APP_DATA = {
   recent: "recent.json",
   templates: "templates.json",
+  /** 현황판이 마지막으로 읽은 곳(폴더 또는 파일 목록). 매일 아침 여덟 개를 다시 고르지 않게. */
+  dashboard: "dashboard.json",
 } as const;

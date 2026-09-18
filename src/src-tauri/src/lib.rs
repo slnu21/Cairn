@@ -21,6 +21,41 @@ fn read_text_file(path: String) -> Result<String, String> {
     fs::read_to_string(&p).map_err(|e| io_err("읽기", &p, e))
 }
 
+/// 폴더 안에서 확장자가 맞는 **파일**만 이름순으로 나열한다(현황판). 하위 폴더는 들어가지 않는다 —
+/// "이 폴더의 프로젝트들"이지 색인이 아니다. `.cairn.bak1` 은 확장자가 `bak1` 이라 알아서 빠진다.
+///
+/// 내용은 열어 보지 않는다. 무엇이 프로젝트 파일인지는 TypeScript 쪽 `parseDoc` 이 판정하고,
+/// 못 여는 파일은 현황판이 한 줄로 말한다 — 여기서 걸러 버리면 그 사실이 조용히 사라진다.
+#[tauri::command]
+fn list_files(dir: String, extension: String) -> Result<Vec<String>, String> {
+    let d = PathBuf::from(&dir);
+    if !d.is_dir() {
+        return Err(format!("{}은(는) 폴더가 아니다", d.display()));
+    }
+    let wanted = extension.trim_start_matches('.').to_lowercase();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for entry in fs::read_dir(&d).map_err(|e| io_err("읽기", &d, e))? {
+        let entry = entry.map_err(|e| io_err("읽기", &d, e))?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        if ext != wanted {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        out.push((name, path.to_string_lossy().into_owned()));
+    }
+    // 이름순 — 탐색기와 같은 순서여야 "왜 이 순서지"가 없다. 정렬은 화면이 다시 한다
+    out.sort();
+    Ok(out.into_iter().map(|(_, p)| p).collect())
+}
+
 /// `<파일>.bak1` ~ `.bak3` 으로 밀어낸다. 가장 오래된 것은 버린다.
 fn rotate_backups(target: &Path) -> Result<(), String> {
     let bak = |n: usize| -> PathBuf {
@@ -160,6 +195,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
+            list_files,
             write_text_file,
             write_binary_file,
             open_path,

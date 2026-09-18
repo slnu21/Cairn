@@ -5,8 +5,10 @@ import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialo
 
 import {
   PROJECT_FILE,
+  type FailedFile,
   type FileAdapter,
   type FileKind,
+  type OpenedBatch,
   type OpenedFile,
   type SaveTarget,
 } from "./FileAdapter";
@@ -24,9 +26,47 @@ export function createTauriAdapter(): FileAdapter {
     return { path, name: baseName(path), text };
   };
 
+  /** 하나씩 읽되 하나가 실패해도 멈추지 않는다. 순서는 받은 그대로. */
+  const readPaths = async (paths: readonly string[]): Promise<OpenedBatch> => {
+    const files: OpenedFile[] = [];
+    const failed: FailedFile[] = [];
+    for (const path of paths) {
+      try {
+        files.push(await openPath(path));
+      } catch (e) {
+        failed.push({ path, name: baseName(path), error: (e as Error).message ?? String(e) });
+      }
+    }
+    return { files, failed };
+  };
+
   return {
     kind: "tauri",
     canLinkFiles: true,
+    canPickFolder: true,
+
+    async pickMany(fileKind: FileKind = PROJECT_FILE) {
+      const picked = await openDialog({
+        multiple: true,
+        filters: [{ name: fileKind.name, extensions: [fileKind.extension] }],
+      });
+      if (!Array.isArray(picked) || picked.length === 0) return null;
+      return picked.filter((p): p is string => typeof p === "string");
+    },
+
+    async pickFolder() {
+      const picked = await openDialog({ directory: true, multiple: false });
+      return typeof picked === "string" ? picked : null;
+    },
+
+    readPaths,
+
+    async readFolder(folder: string, fileKind: FileKind = PROJECT_FILE) {
+      // 목록은 셸이 만든다(OS 의 일). 어떤 파일이 프로젝트인지는 확장자로만 가른다 — 내용을 열어 보는
+      // 것은 core 의 일이고, 못 여는 파일은 현황판이 한 줄로 말한다.
+      const paths = await invoke<string[]>("list_files", { dir: folder, extension: fileKind.extension });
+      return readPaths(paths);
+    },
 
     async pickAnyFile() {
       const picked = await openDialog({ multiple: false });

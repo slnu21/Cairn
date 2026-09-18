@@ -17,7 +17,7 @@
 
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,6 +138,41 @@ test.describe("데스크톱 (Tauri 경계)", () => {
       ]);
       // 내보낸 파일은 원본이 아니라 산출물이다. `.bak` 을 남기지 않는다
       expect(existsSync(`${target}.bak1`)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * 현황판의 "폴더 지정"은 셸이 나열한다(`list_files`). 브라우저는 폴더를 못 고르니 이 경로를 타지 않는다 —
+   * 여기가 틀리면 `.bak` 이 프로젝트로 올라오거나 하위 폴더의 파일이 조용히 빠진다.
+   */
+  test("list_files 는 폴더 바로 아래의 확장자 맞는 파일만 이름순으로 준다", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cairn-e2e-board-"));
+    try {
+      mkdirSync(join(dir, "sub"));
+      for (const name of ["b.cairn", "a.cairn", "a.cairn.bak1", "note.txt", "C.CAIRN", join("sub", "d.cairn")]) {
+        writeFileSync(join(dir, name), "{}");
+      }
+      const result = await page.evaluate(async (dir) => {
+        const invoke = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke;
+        const listed = (await invoke("list_files", { dir, extension: "cairn" })) as string[];
+        let rejected: string | null = null;
+        try {
+          await invoke("list_files", { dir: `${dir}\\note.txt`, extension: "cairn" });
+        } catch (e) {
+          rejected = String(e);
+        }
+        return { listed, rejected };
+      }, dir);
+      expect(result.listed.map((p) => p.split(/[\\/]/).pop())).toEqual(["a.cairn", "b.cairn", "C.CAIRN"]);
+      // 전체 경로로 돌려준다 — 그대로 read_text_file 에 넣을 수 있어야 한다
+      for (const p of result.listed) expect(existsSync(p), p).toBe(true);
+      expect(result.rejected, "파일을 폴더라며 받아들였다").toMatch(/폴더가 아니다/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

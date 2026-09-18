@@ -39,6 +39,7 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **캘린더** — 주간 근무 패턴과 휴일. 한국 공휴일(대체공휴일 포함)을 한 번에 넣습니다.
 - **기준 계획** — 지금 계획을 얼려 두고, 그 뒤에 무엇이 얼마나 밀렸는지(추가·빠짐까지) 견줍니다. 날짜가 아니라 입력을 얼려 매번 다시 계산합니다.
 - **실적** — 활동에 착수·종료 실적 두 날짜를 적으면 계획을 덮습니다. 늦게 시작한 만큼 후행이 밀리고, 끝난 활동은 임계경로에서 빠집니다. 진척률·공수·타임시트는 없습니다. 템플릿으로 저장할 때 실제 걸린 날수를 기본 소요로 쓸 수 있습니다.
+- **현황판** — 폴더를 지정하거나 파일을 여러 개 골라 프로젝트 여러 개를 한 표에 놓습니다(종료 예정 · 기준 대비 · 미정 · 지연 · 게이트 미충족 · 다음 착수 기한). 읽기만 하고, 행을 누르면 그 파일을 엽니다 — 1 파일 = 1 프로젝트는 그대로입니다. 못 읽는 파일도 한 줄로 보입니다.
 
 ## 개발
 
@@ -99,6 +100,7 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Calendar** — weekly pattern and holidays, with Korean public holidays (substitute days included) one click away.
 - **Baseline** — freeze the current plan and compare against it: what slipped, by how many working days, what was added, what dropped out. Inputs are frozen, not dates, so the comparison is recomputed the same way every time.
 - **Actuals** — two dates per activity, actual start and actual finish, override the plan: successors move with reality and finished activities leave the critical path. No percent-complete, no timesheets. Saving a template can take measured durations as defaults.
+- **Board** — point at a folder or pick several files and see every project in one table (finish, vs. baseline, undecided, late, unmet gates, next latest start). Read-only: click a row to open that file — one file is still one project. Files that cannot be read show up as a row, not as a silent gap.
 
 ## Development
 
