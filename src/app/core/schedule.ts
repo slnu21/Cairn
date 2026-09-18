@@ -25,6 +25,10 @@ export interface ActivitySchedule {
   /** 근무일 단위. 달력일로 재면 주말이 여유로 잡힌다. 음수면 이미 늦었다. */
   totalFloat: number;
   critical: boolean;
+  /** 착수 실적이 있어 ES 가 계획이 아니라 사실인가. */
+  started: boolean;
+  /** 종료 실적이 있어 EF 가 사실인가. 끝난 활동은 임계경로에 오르지 않는다 — 더 늦을 수 없다. */
+  finished: boolean;
 }
 
 export type ScheduleAlert =
@@ -190,6 +194,18 @@ export function schedule(doc: CairnDoc, options: ScheduleOptions = {}): Schedule
       }
     }
 
+    // 실적은 계획을 덮는다. 착수 실적이 있으면 선행·제약·근무일 스냅을 보지 않는다 — 그 날 시작한 것은
+    // 사실이다. 종료 실적이 있으면 그 날 끝난 것이고, 후행은 거기서 출발한다(`0001-actuals.md`).
+    if (a.actualStart) {
+      start = a.actualStart;
+      let finish = a.actualFinish ?? finishOf(cal, start, a.duration, a.basis);
+      // 진행 중인 활동의 FF/SF 는 남은 일의 종료를 여전히 제약한다. 착수는 되짚지 않는다 — 이미 시작했다.
+      if (!a.actualFinish && earliestFinish && compareDates(earliestFinish, finish) > 0) finish = earliestFinish;
+      es[id] = start;
+      ef[id] = finish;
+      continue;
+    }
+
     start = nextWorkday(cal, start);
     let finish = finishOf(cal, start, a.duration, a.basis);
     if (earliestFinish && compareDates(earliestFinish, finish) > 0) {
@@ -197,6 +213,8 @@ export function schedule(doc: CairnDoc, options: ScheduleOptions = {}): Schedule
       start = nextWorkday(cal, startOf(cal, earliestFinish, a.duration, a.basis));
       finish = maxDate(earliestFinish, finishOf(cal, start, a.duration, a.basis));
     }
+    // 착수 실적 없이 종료 실적만 있는 경우 — 끝난 날은 사실이니 그 날로 둔다
+    if (a.actualFinish) finish = a.actualFinish;
     es[id] = start;
     ef[id] = finish;
   }
@@ -253,9 +271,13 @@ export function schedule(doc: CairnDoc, options: ScheduleOptions = {}): Schedule
   const alerts: ScheduleAlert[] = cycles.map((activityIds) => ({ kind: "cycle", activityIds }));
 
   for (const id of order) {
+    const a = activityById.get(id)!;
+    const started = Boolean(a.actualStart);
+    const finished = Boolean(a.actualFinish);
     const totalFloat = workdaySlack(cal, es[id], ls[id]);
-    const critical = totalFloat <= 0;
-    byId[id] = { es: es[id], ef: ef[id], ls: ls[id], lf: lf[id], totalFloat, critical };
+    // 끝난 활동은 더 늦을 수 없다 — 임계경로는 앞으로 남은 일의 경로다
+    const critical = !finished && totalFloat <= 0;
+    byId[id] = { es: es[id], ef: ef[id], ls: ls[id], lf: lf[id], totalFloat, critical, started, finished };
     if (critical) criticalPath.push(id);
   }
 
@@ -263,7 +285,8 @@ export function schedule(doc: CairnDoc, options: ScheduleOptions = {}): Schedule
   if (today) {
     for (const id of order) {
       const a = activityById.get(id)!;
-      if (a.status === "done") continue;
+      // 끝났거나 이미 시작한 활동에 "착수 기한"은 없다
+      if (a.status === "done" || a.actualStart) continue;
       const slack = workdaySlack(cal, today, ls[id]);
       if (slack < 0) alerts.push({ kind: "late", activityId: id, days: -slack });
       else if (a.status === "todo" && slack <= startSoonWithin) {

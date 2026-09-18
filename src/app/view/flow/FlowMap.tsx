@@ -665,6 +665,12 @@ function ActivityNode({
           {BASIS_LABEL.calendardays.slice(0, 2)}
         </text>
       )}
+      {/* 실적이 있는 노드 — 왼쪽 띠를 두 겹으로. 날짜가 계획이 아니라 사실이라는 표시 */}
+      {(s.started || s.finished) && activity.kind !== "milestone" && (
+        <rect x={node.x + 5} y={node.y + 3} width={2} height={node.h - 6} rx={1} fill={s.finished ? T.ok : T.ink2} opacity={0.9}>
+          <title>{s.finished ? "종료 실적으로 계산" : "착수 실적으로 계산"}</title>
+        </rect>
+      )}
       {activity.status === "done" && (
         <path
           d={`M${node.x + node.w - 17},${node.y + 13} l3.4,3.6 l6.6,-7`}

@@ -84,7 +84,7 @@ export function attention(input: AttentionInput): AttentionItem[] {
   // ── 2. 외부 리드타임 — 놓치면 그대로 밀린다 ────────────────────────────
   for (const a of doc.activities) {
     if (claimed.has(a.id) || a.basis !== "calendardays") continue;
-    if (a.status === "done" || a.adoption === "na") continue;
+    if (a.status === "done" || a.adoption === "na" || a.actualStart) continue;
     const s = result.byId[a.id];
     if (!s) continue;
     const slack = workdaySlack(cal, today, s.ls);

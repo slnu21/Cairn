@@ -192,11 +192,11 @@ describe("validate — 산출물과 파일", () => {
 });
 
 describe("v4 → v5 마이그레이션 — 표준 항목의 조건·요령·산출물", () => {
-  it("v4 문서는 그대로 열리고 v5 가 된다 — 선택 필드라 붙일 것이 없다", () => {
+  it("v4 문서는 그대로 열리고 최신 판이 된다 — 선택 필드라 붙일 것이 없다", () => {
     const v4 = { ...clone(EQUIPMENT_INTRO_DOC), schemaVersion: 4 };
     const doc = migrate(v4);
     expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(5);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5);
     expect(doc.template.every((t) => t.condition === undefined && t.deliverables === undefined)).toBe(true);
   });
 

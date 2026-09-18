@@ -17,8 +17,10 @@ export interface SaveTemplateDialogProps {
   /** 저장될 판. 새 템플릿이면 1. */
   version: number;
   itemCount: number;
+  /** 착수·종료 실적이 둘 다 있어 소요를 잴 수 있는 활동 수. 0 이면 실적 선택지를 보이지 않는다. */
+  measuredCount: number;
   onCancel: () => void;
-  onSave: (input: { name: string; description: string; exportFile: boolean }) => void;
+  onSave: (input: { name: string; description: string; exportFile: boolean; useActuals: boolean }) => void;
 }
 
 const input: React.CSSProperties = {
@@ -38,18 +40,21 @@ export function SaveTemplateDialog({
   defaultDescription,
   version,
   itemCount,
+  measuredCount,
   onCancel,
   onSave,
 }: SaveTemplateDialogProps) {
   const [name, setName] = useState(defaultName);
   const [description, setDescription] = useState(defaultDescription);
   const [exportFile, setExportFile] = useState(false);
+  const [useActuals, setUseActuals] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setName(defaultName);
     setDescription(defaultDescription);
     setExportFile(false);
+    setUseActuals(false);
   }, [open, defaultName, defaultDescription]);
 
   useEffect(() => {
@@ -64,7 +69,7 @@ export function SaveTemplateDialog({
   if (!open) return null;
   const trimmed = name.trim();
   const save = () => {
-    if (trimmed) onSave({ name: trimmed, description: description.trim(), exportFile });
+    if (trimmed) onSave({ name: trimmed, description: description.trim(), exportFile, useActuals });
   };
 
   return (
@@ -110,6 +115,14 @@ export function SaveTemplateDialog({
             style={input}
           />
         </label>
+        {measuredCount > 0 && (
+          <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "flex-start", cursor: "pointer", marginBottom: 8 }}>
+            <input type="checkbox" checked={useActuals} onChange={(e) => setUseActuals(e.target.checked)} style={{ marginTop: 2 }} />
+            <span>
+              실적 소요를 기본 소요로 <small style={{ color: T.ink3 }}>— 실적이 있는 활동 {measuredCount}개는 실제 걸린 날수를 씁니다. 표준이 경험으로 좋아지는 길입니다</small>
+            </span>
+          </label>
+        )}
         <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer", marginBottom: 14 }}>
           <input type="checkbox" checked={exportFile} onChange={(e) => setExportFile(e.target.checked)} />
           파일(.cairnt)로도 내보내기 <small style={{ color: T.ink3 }}>— 다른 사람에게 건넬 때</small>
