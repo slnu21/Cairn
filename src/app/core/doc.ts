@@ -11,7 +11,7 @@
 import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import { isPlainDate, type PlainDate } from "./date";
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /**
  * 활동의 종류.
@@ -108,6 +108,14 @@ export interface Activity {
   constraint?: StartConstraint;
   /** 이 날까지 끝나야 한다. 목표일은 프로젝트가 아니라 **끝나는 활동**에 건다. */
   deadline?: PlainDate;
+  /**
+   * 실적(v6). **있으면 계획을 덮는다** — 착수 실적이 있으면 ES 는 그 날이고 선행·제약을 보지 않는다,
+   * 종료 실적이 있으면 EF 는 그 날이고 후행은 거기서 출발한다. 없으면 계획대로 — `done` 인데
+   * 종료 실적이 없어도 추측하지 않는다. 마일스톤은 착수 실적 하나가 곧 그 날이다.
+   * 근거: `docs/design/decisions/0001-actuals.md`.
+   */
+  actualStart?: PlainDate;
+  actualFinish?: PlainDate;
   /** 이 활동이 어느 템플릿 항목에서 왔는지. 커버리지 집계의 연결고리. */
   templateItemId?: string;
   owner?: string;
@@ -242,6 +250,9 @@ const MIGRATIONS: Record<number, Migration> = {
   // v4 → v5: 표준 항목에 조건·요령·산출물(`condition`·`guidance`·`deliverables`)이 생겼다.
   // 역시 선택 필드고, 역시 옛 앱이 모른 채 저장해 지우지 않게 버전을 올린다.
   4: (doc) => doc,
+  // v5 → v6: 활동에 실적(`actualStart`·`actualFinish`)이 생겼다. 같은 이유로 버전을 올린다 —
+  // 옛 앱이 실적을 모른 채 저장하면 "언제 실제로 끝났나"가 조용히 사라진다.
+  5: (doc) => doc,
   2: (doc) => {
     const gated = new Set(
       ((doc.gates as Gate[] | undefined) ?? []).map((g) => g.activityId),
@@ -385,6 +396,18 @@ export function validate(raw: unknown): CairnDoc {
     }
     if (a.kind === "milestone" && a.duration !== 0) {
       problems.push(`활동 '${a.id}'는 마일스톤인데 기간이 ${a.duration}이다 — 마일스톤은 0`);
+    }
+    if (a.actualStart !== undefined && !isPlainDate(a.actualStart)) {
+      problems.push(`활동 '${a.id}'의 착수 실적이 날짜가 아니다: ${a.actualStart}`);
+    }
+    if (a.actualFinish !== undefined && !isPlainDate(a.actualFinish)) {
+      problems.push(`활동 '${a.id}'의 종료 실적이 날짜가 아니다: ${a.actualFinish}`);
+    }
+    if (isPlainDate(a.actualStart) && isPlainDate(a.actualFinish) && a.actualFinish < a.actualStart) {
+      problems.push(`활동 '${a.id}'의 종료 실적이 착수 실적보다 앞이다: ${a.actualStart} → ${a.actualFinish}`);
+    }
+    if (a.kind === "milestone" && isPlainDate(a.actualStart) && isPlainDate(a.actualFinish) && a.actualFinish !== a.actualStart) {
+      problems.push(`활동 '${a.id}'는 마일스톤인데 착수·종료 실적이 다르다 — 마일스톤의 실적은 하루다`);
     }
     if (a.deliverables !== undefined) {
       if (!Array.isArray(a.deliverables)) problems.push(`활동 '${a.id}'의 deliverables가 배열이 아니다`);

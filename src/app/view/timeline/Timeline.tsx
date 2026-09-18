@@ -401,7 +401,8 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                 {shown.totalFloat < 0 && ` · ${-shown.totalFloat}일 초과`}
                 {undecided && ` · ${ADOPTION_LABEL.undecided} (${ADOPTION_LABEL.adopted} 전이라 일정은 임시)`}
                 {activity.basis === "calendardays" && " · 달력"}
-                {overdue && " · 목표일 초과"}
+                {shown.finished ? " · 실적" : shown.started ? " · 착수 실적" : ""}
+                {overdue && " · 완료 기한 초과"}
                 {tightened && !overdue && " · 여유 소진"}
               </span>
             </div>

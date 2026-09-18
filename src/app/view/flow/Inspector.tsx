@@ -41,7 +41,7 @@ import {
   updateFileRef,
   updateLink,
 } from "../../core/edit";
-import { formatShort } from "../../core/date";
+import { formatShort, type PlainDate } from "../../core/date";
 import type { ScheduleResult } from "../../core/schedule";
 import { knownOwners, knownParties } from "../../core/suggest";
 import { DraftInput, DraftNumber } from "../DraftInput";
@@ -69,6 +69,8 @@ export interface InspectorProps {
    */
   focusNameFor?: string | null;
   onNameFocused?: () => void;
+  /** "오늘" 버튼이 적을 날. App 이 하루에 한 번 정한 것을 그대로 받는다. */
+  today: PlainDate;
 }
 
 // 라벨은 전부 `core/labels` 에서 온다 — 여기서 사전을 또 들면 점검·표·내보내기와 갈라진다.
@@ -127,6 +129,7 @@ export function Inspector({
   onOpenFilePath,
   focusNameFor = null,
   onNameFocused,
+  today,
 }: InspectorProps) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<"pred" | "succ" | null>(null);
@@ -482,6 +485,72 @@ export function Inspector({
         </Field>
       </div>
 
+      {/* 실적 — 계획을 덮는 두 날짜. 상태를 바꿔도 날짜를 추측하지 않으므로 여기서 적는다 */}
+      {activity.adoption !== "na" && (
+        <>
+          <h4 style={heading} title={TERM.actualsHint}>
+            실적
+            {activity.actualStart && (
+              <span style={{ marginLeft: 8, fontWeight: 400, color: T.ink3, fontSize: 11.5 }}>
+                {activity.actualFinish ? "끝남 — 계획 대신 이 날짜로 계산" : "진행 중 — 착수는 이 날짜로 계산"}
+              </span>
+            )}
+          </h4>
+          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+            <Field label={TERM.actualStart}>
+              <span style={{ display: "flex", gap: 6 }}>
+                <input
+                  type="date"
+                  value={activity.actualStart ?? ""}
+                  aria-label={TERM.actualStart}
+                  onChange={(e) => apply(() => updateActivity(doc, activity.id, { actualStart: e.target.value || null }))}
+                  style={input}
+                />
+                {!activity.actualStart && (
+                  <button
+                    onClick={() => apply(() => updateActivity(doc, activity.id, { actualStart: today }))}
+                    style={{ ...smallButton, whiteSpace: "nowrap" }}
+                    title={`오늘(${today}) 시작한 것으로 적습니다`}
+                  >
+                    오늘 착수
+                  </button>
+                )}
+              </span>
+            </Field>
+            {!milestone && (
+              <Field label={TERM.actualFinish}>
+                <span style={{ display: "flex", gap: 6 }}>
+                  <input
+                    type="date"
+                    value={activity.actualFinish ?? ""}
+                    aria-label={TERM.actualFinish}
+                    disabled={!activity.actualStart}
+                    min={activity.actualStart}
+                    onChange={(e) => apply(() => updateActivity(doc, activity.id, { actualFinish: e.target.value || null }))}
+                    style={{ ...input, ...(activity.actualStart ? {} : { background: T.surfaceAlt, color: T.ink3 }) }}
+                    title={activity.actualStart ? undefined : `${TERM.actualStart}부터 적으세요`}
+                  />
+                  {activity.actualStart && !activity.actualFinish && (
+                    <button
+                      onClick={() => apply(() => updateActivity(doc, activity.id, { actualFinish: today }))}
+                      style={{ ...smallButton, whiteSpace: "nowrap" }}
+                      title={`오늘(${today}) 끝난 것으로 적습니다 — 상태가 완료가 됩니다`}
+                    >
+                      오늘 완료
+                    </button>
+                  )}
+                </span>
+              </Field>
+            )}
+            {activity.status === "done" && !activity.actualFinish && (
+              <p style={{ margin: 0, fontSize: 11.5, color: T.warn }}>
+                완료인데 {TERM.actualFinish}이 없습니다 — 계획 날짜로 계산합니다. 언제 끝났는지 적으면 후행이 사실에서 출발합니다.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
       {linked && (
         <>
           <h4 style={heading}>{TERM.templateItem} 결정</h4>
@@ -555,7 +624,10 @@ export function Inspector({
           <h4 style={heading}>계산된 일정</h4>
           <dl style={{ display: "grid", gridTemplateColumns: "72px 1fr", gap: "5px 8px", fontSize: 12.5, margin: 0 }}>
             <dt style={{ color: T.ink3 }}>기간</dt>
-            <dd style={{ margin: 0 }}>{s.es} – {s.ef}</dd>
+            <dd style={{ margin: 0 }}>
+              {s.es} – {s.ef}
+              {s.finished ? <span style={{ color: T.ink3 }}> · 실적</span> : s.started ? <span style={{ color: T.ink3 }}> · 착수 실적</span> : null}
+            </dd>
             <dt style={{ color: T.ink3 }} title={TERM.floatHint}>{TERM.float}</dt>
             <dd style={{ margin: 0, color: s.totalFloat <= 0 ? T.critical : T.ink, fontWeight: s.totalFloat <= 0 ? 600 : 400 }}>
               {s.totalFloat < 0

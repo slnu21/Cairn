@@ -8,7 +8,7 @@
  * 하나를 건네받은 사람도 점검을 할 수 있고, 앱이 아는 템플릿이 바뀌어도 판정이 흔들리지 않는다.
  */
 
-import { KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
+import { durationBetween, KR_FIVE_DAY, type DurationBasis, type WorkCalendar } from "./calendar";
 import type { PlainDate } from "./date";
 import type {
   Activity,
@@ -20,7 +20,7 @@ import type {
   TemplateItem,
   TemplateRequirement,
 } from "./doc";
-import { SCHEMA_VERSION } from "./doc";
+import { calendarOf, SCHEMA_VERSION } from "./doc";
 
 export interface TemplateItemSpec {
   id: string;
@@ -185,16 +185,40 @@ export interface TemplateMeta {
   description: string;
 }
 
+export interface ToTemplateOptions {
+  /**
+   * 기본 소요를 어디서 가져오나. `actual` 이면 착수·종료 실적이 둘 다 있는 활동은 **실제 걸린 날수**를
+   * 쓴다 — 표준이 경험으로 좋아지는 길. 실적이 없는 활동은 계획값 그대로.
+   */
+  durations?: "plan" | "actual";
+}
+
+/** 실적이 둘 다 있어 소요를 잴 수 있는 활동 수. 저장 대화상자가 "N개 활동에 실적" 을 말할 때 쓴다. */
+export function measuredActivities(doc: CairnDoc): number {
+  return doc.activities.filter((a) => a.templateItemId && a.actualStart && a.actualFinish).length;
+}
+
 /**
  * 지금 프로젝트를 템플릿으로 뽑는다. 한 번 해 본 프로젝트를 다음에 재사용하는 경로다.
  *
  * 템플릿 항목과 이어지지 않은 활동(그때그때 추가한 것)은 **템플릿에 들어가지 않는다** —
  * 템플릿은 "항상 챙겨야 할 것"이지 "그때 있었던 것"이 아니다.
  */
-export function toProjectTemplate(doc: CairnDoc, meta: TemplateMeta): ProjectTemplate {
+export function toProjectTemplate(
+  doc: CairnDoc,
+  meta: TemplateMeta,
+  options: ToTemplateOptions = {},
+): ProjectTemplate {
+  const cal = calendarOf(doc);
   const byTemplateItem = new Map(
     doc.activities.filter((a) => a.templateItemId).map((a) => [a.templateItemId!, a]),
   );
+  const durationOf = (a: Activity): number => {
+    if (options.durations === "actual" && a.actualStart && a.actualFinish && a.kind !== "milestone") {
+      return Math.max(1, durationBetween(cal, a.actualStart, a.actualFinish, a.basis));
+    }
+    return a.duration;
+  };
   const gateByActivity = new Map(doc.gates.map((g) => [g.activityId, g]));
 
   const items: TemplateItemSpec[] = doc.template.map((item) => {
@@ -204,7 +228,7 @@ export function toProjectTemplate(doc: CairnDoc, meta: TemplateMeta): ProjectTem
       phaseId: item.phaseId,
       name: item.name,
       requirement: item.requirement,
-      duration: activity?.duration ?? 5,
+      duration: activity ? durationOf(activity) : 5,
     };
     if (activity?.basis && activity.basis !== "workdays") spec.basis = activity.basis;
     if (activity?.owner) spec.owner = activity.owner;

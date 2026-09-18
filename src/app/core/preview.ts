@@ -8,7 +8,7 @@
  * 여기서 문서를 바꾸는 일은 `edit.updateActivity` 에 맡긴다 — 규칙이 두 곳에 생기면 안 된다.
  */
 
-import { durationBetween, nextWorkday, workdaySlack } from "./calendar";
+import { durationBetween, finishOf, nextWorkday, workdaySlack } from "./calendar";
 import { addDays, compareDates, type PlainDate } from "./date";
 import { DecisionError } from "./decisions";
 import { KIND_LABEL, TERM } from "./labels";
@@ -79,6 +79,9 @@ export interface ResizePreview extends PreviewDiff {
  * 문서에 쌓이면 나중에 왜 여기 있는지 아무도 모른다. 왼쪽 끝까지 끌면 제약이 풀린다.
  */
 function candidateDoc(doc: CairnDoc, activityId: string, requested: PlainDate): CairnDoc {
+  // 착수 실적이 있는 활동을 끌면 실적을 옮기는 것이다 — 제약은 실적 앞에서 무의미하다
+  const started = doc.activities.find((a) => a.id === activityId)?.actualStart;
+  if (started) return updateActivity(doc, activityId, { actualStart: requested });
   const freed = doc.activities.some((a) => a.id === activityId && a.constraint)
     ? updateActivity(doc, activityId, { constraint: null })
     : doc;
@@ -153,10 +156,11 @@ export function previewMove(
   const cal = calendarOf(doc);
   const next = candidateDoc(doc, activityId, requested);
 
-  // 달라질 수 있는 것은 끌린 활동의 제약 하나뿐이다. 같은 날로 다시 놓으면 변화 없음.
+  // 달라질 수 있는 것은 끌린 활동의 제약(또는 착수 실적) 하나뿐이다. 같은 날로 다시 놓으면 변화 없음.
+  const moved = next.activities.find((a) => a.id === activityId);
   const changed =
-    JSON.stringify(next.activities.find((a) => a.id === activityId)?.constraint) !==
-    JSON.stringify(activity.constraint);
+    JSON.stringify(moved?.constraint) !== JSON.stringify(activity.constraint) ||
+    moved?.actualStart !== activity.actualStart;
 
   const base = diff(doc, result, activityId, next, changed, options);
   const after = base.nextResult.byId[activityId] ?? before;
@@ -197,7 +201,15 @@ export function previewResize(
   }
 
   const to = duration;
-  const next = to === activity.duration ? doc : updateActivity(doc, activityId, { duration: to });
+  // 끝난 활동의 끝을 끌면 종료 실적을 옮기는 것이다 — 기간은 계획값이라 종료 실적 앞에서 무의미하다
+  const next =
+    activity.actualFinish && activity.actualStart
+      ? updateActivity(doc, activityId, {
+          actualFinish: finishOf(calendarOf(doc), activity.actualStart, Math.max(1, to), activity.basis),
+        })
+      : to === activity.duration
+        ? doc
+        : updateActivity(doc, activityId, { duration: to });
   return {
     ...diff(doc, result, activityId, next, to !== activity.duration, options),
     mode: "resize",

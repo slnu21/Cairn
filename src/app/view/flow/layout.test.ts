@@ -31,6 +31,8 @@ const sched = (es: string, ef: string): ActivitySchedule => ({
   lf: ef,
   totalFloat: 0,
   critical: true,
+  started: false,
+  finished: false,
 });
 
 const scale = createScale("2026-07-01", "2026-12-31", 10);

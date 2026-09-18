@@ -93,6 +93,9 @@ export type ActivityPatch = Partial<
 > & {
   deadline?: PlainDate | null;
   constraint?: StartConstraint | null;
+  /** 실적. `null` 이면 지운다. 착수 실적을 적으면 상태가 `예정`이었을 때 `진행`으로, 종료 실적을 적으면 `완료`로 따라간다. */
+  actualStart?: PlainDate | null;
+  actualFinish?: PlainDate | null;
 };
 
 export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch): CairnDoc {
@@ -119,6 +122,20 @@ export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch):
   if (patch.constraint && !isPlainDate(patch.constraint.date)) {
     throw new DecisionError(`제약 날짜가 잘못됐다: ${patch.constraint.date}`);
   }
+  for (const key of ["actualStart", "actualFinish"] as const) {
+    if (patch[key] && !isPlainDate(patch[key])) {
+      throw new DecisionError(`${key === "actualStart" ? TERM.actualStart : TERM.actualFinish}이 날짜가 아니다: ${patch[key]}`);
+    }
+  }
+  const nextStart = patch.actualStart === undefined ? activity.actualStart : (patch.actualStart ?? undefined);
+  const nextFinish = patch.actualFinish === undefined ? activity.actualFinish : (patch.actualFinish ?? undefined);
+  if (nextStart && nextFinish && nextFinish < nextStart) {
+    throw new DecisionError(`${TERM.actualFinish}이 ${TERM.actualStart}보다 앞이다: ${nextStart} → ${nextFinish}`);
+  }
+  // 종료 실적만 적는 것은 받지 않는다 — 시작 없이 끝난 일은 없고, 그러면 ES 가 계획인 채 EF 만 사실이 된다
+  if (nextFinish && !nextStart) {
+    throw new DecisionError(`${TERM.actualFinish}을 적으려면 ${TERM.actualStart}부터 적을 것`);
+  }
 
   return {
     ...doc,
@@ -132,6 +149,13 @@ export function updateActivity(doc: CairnDoc, id: string, patch: ActivityPatch):
       }
       if (patch.deadline !== undefined && !patch.deadline) delete next.deadline;
       if (patch.constraint !== undefined && !patch.constraint) delete next.constraint;
+      if (patch.actualStart !== undefined && !patch.actualStart) delete next.actualStart;
+      if (patch.actualFinish !== undefined && !patch.actualFinish) delete next.actualFinish;
+      // 마일스톤의 실적은 하루 — 착수 실적이 곧 종료 실적이다
+      if (next.kind === "milestone" && next.actualStart) next.actualFinish = next.actualStart;
+      // 실적이 상태를 끌고 간다. 반대(상태가 실적을 만드는 것)는 하지 않는다 — 날짜를 추측하지 않는다.
+      if (patch.actualStart && next.status === "todo") next.status = "doing";
+      if (patch.actualFinish) next.status = "done";
       return next;
     }),
   };

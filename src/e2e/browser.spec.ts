@@ -295,6 +295,33 @@ test("프로젝트 고유 활동을 표준 항목으로 올리면 점검 표에 
   await expect(row).not.toContainText("결정 필요");
 });
 
+/**
+ * 실적. 착수 실적을 적으면 후행이 사실에서 출발해 종료 예정이 움직이고, 종료 실적은 상태를 완료로 끌고 간다.
+ * 규칙은 docs/design/decisions/0001-actuals.md.
+ */
+test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 누르면 완료가 된다", async ({ page }) => {
+  const finish = page.getByText(/^종료 예정 \d{4}-\d{2}-\d{2}$/);
+  const before = (await finish.innerText()).slice(-10);
+
+  await select(page, "견적 요청·접수");
+  const start = page.getByLabel("착수 실적");
+  await start.fill("2026-09-14"); // 계획(9/7)보다 한 주 늦게, 오늘(9/18)보다는 앞에 시작
+  await expect(page.locator("aside").getByText("진행 중 — 착수는 이 날짜로 계산")).toBeVisible();
+  const after = (await finish.innerText()).slice(-10);
+  expect(after > before, `${before} → ${after}`).toBe(true);
+  // 상태가 진행으로 따라갔다
+  await expect(page.locator("aside select").nth(2)).toHaveValue("doing");
+
+  await page.getByRole("button", { name: "오늘 완료" }).click();
+  await expect(page.locator("aside select").nth(2)).toHaveValue("done");
+  await expect(page.locator("aside").getByText("끝남 — 계획 대신 이 날짜로 계산")).toBeVisible();
+
+  // 표에 실적 열이 생긴다
+  await tab(page, "표").click();
+  await expect(page.getByRole("columnheader", { name: "착수 실적" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "견적 요청·접수" }).first()).toContainText("2026-09-14");
+});
+
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
   await select(page, "예비품 확보 계획");
   await page.getByRole("button", { name: "활동 삭제" }).click();

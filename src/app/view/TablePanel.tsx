@@ -48,6 +48,8 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
   const phaseName = new Map(doc.phases.map((p) => [p.id, p.name]));
   const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
   const baseRow = new Map((diff?.rows ?? []).map((r) => [r.activityId, r]));
+  // 실적이 하나라도 있어야 열을 낸다 — 계획 단계에서 빈 열 둘은 소음이다
+  const hasActuals = doc.activities.some((a) => a.actualStart);
 
   return (
     <div style={{ overflow: "auto", height: "100%", padding: "16px 24px 40px", background: T.paper }}>
@@ -96,6 +98,8 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
               ))}
               <th style={{ ...head, textAlign: "right" }} title={TERM.floatHint}>{TERM.float}</th>
               <th style={head} title={TERM.criticalPathHint}>임계</th>
+              {hasActuals && <th style={head}>{TERM.actualStart}</th>}
+              {hasActuals && <th style={head}>{TERM.actualFinish}</th>}
               {diff && <th style={head}>기준 착수</th>}
               {diff && <th style={head}>기준 종료</th>}
               {diff && <th style={{ ...head, textAlign: "right" }}>밀림</th>}
@@ -150,6 +154,8 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
                     {s.totalFloat}
                   </td>
                   <td style={{ ...cell, color: T.critical }}>{s.critical ? "●" : ""}</td>
+                  {hasActuals && <td style={{ ...cell, color: T.ink2 }}>{a.actualStart ?? ""}</td>}
+                  {hasActuals && <td style={{ ...cell, color: T.ink2 }}>{a.actualFinish ?? ""}</td>}
                   {diff && <td style={{ ...cell, color: T.ink3 }}>{b?.base?.es ?? "—"}</td>}
                   {diff && <td style={{ ...cell, color: T.ink3 }}>{b?.base?.ef ?? "—"}</td>}
                   {diff && (

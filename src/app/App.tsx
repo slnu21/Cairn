@@ -24,7 +24,7 @@ import {
 } from "./core/history";
 import { ADOPTION_LABEL, TERM, VIEW_LABEL } from "./core/labels";
 import { schedule } from "./core/schedule";
-import { toProjectTemplate, type ProjectTemplate } from "./core/template";
+import { measuredActivities, toProjectTemplate, type ProjectTemplate } from "./core/template";
 import { BUILT_IN_TEMPLATES } from "./core/templates";
 import {
   APP_DATA,
@@ -324,12 +324,16 @@ export function App() {
     version: libraryOrigin ? libraryOrigin.version + 1 : 1,
   };
 
-  const saveAsTemplate = async (input: { name: string; description: string; exportFile: boolean }) => {
+  const saveAsTemplate = async (input: { name: string; description: string; exportFile: boolean; useActuals: boolean }) => {
     if (busy.current) return;
     busy.current = true;
     setShowSaveTemplate(false);
     try {
-      const template = toProjectTemplate(doc, { ...nextTemplateMeta, name: input.name, description: input.description });
+      const template = toProjectTemplate(
+        doc,
+        { ...nextTemplateMeta, name: input.name, description: input.description },
+        { durations: input.useActuals ? "actual" : "plan" },
+      );
       await persistLibrary(upsertTemplate(library, template));
       // 이 순간 프로젝트는 그 판의 인스턴스다 — 뒤에 표준이 바뀌었을 때의 기준점
       edit(setTemplateRef(doc, { id: template.id, version: template.version }));
@@ -897,6 +901,7 @@ export function App() {
               onOpenFilePath={(path) => adapter.openExternally(path)}
               focusNameFor={focusNameFor}
               onNameFocused={() => setFocusNameFor(null)}
+              today={today}
             />
           </div>
         )}
@@ -922,6 +927,7 @@ export function App() {
               onOpenFilePath={(path) => adapter.openExternally(path)}
               focusNameFor={focusNameFor}
               onNameFocused={() => setFocusNameFor(null)}
+              today={today}
             />
           </div>
         )}
@@ -964,6 +970,7 @@ export function App() {
         defaultDescription={libraryOrigin?.description ?? ""}
         version={nextTemplateMeta.version}
         itemCount={doc.template.length}
+        measuredCount={measuredActivities(doc)}
         onCancel={() => setShowSaveTemplate(false)}
         onSave={(input) => void saveAsTemplate(input)}
       />
