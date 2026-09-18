@@ -12,6 +12,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { printed, watchPrint } from "./printProbe";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/broken-link.cairn", import.meta.url));
+/** 현황판용 세 파일 — 지연·게이트·기준 계획이 있는 것, 조용한 것, 깨진 것. */
+const BOARD_FIXTURES = ["board-late", "board-quiet", "board-broken"].map((n) =>
+  fileURLToPath(new URL(`./fixtures/${n}.cairn`, import.meta.url)),
+);
 
 test.beforeEach(async ({ page }) => {
   // File System Access 피커는 자동화로 못 연다. 지워서 <input type=file> 경로로 떨어뜨린다.
@@ -53,15 +57,15 @@ function tab(page: Page, ko: string) {
   return page.getByRole("tab", { name: new RegExp(`^${ko}[A-Z]`) });
 }
 
-test("예시 프로젝트가 다섯 화면 모두 뜬다", async ({ page }) => {
-  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표"]) {
+test("예시 프로젝트가 여섯 화면 모두 뜬다", async ({ page }) => {
+  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표", "현황판"]) {
     await tab(page, ko).click();
     await expect(tab(page, ko)).toHaveAttribute("aria-selected", "true");
   }
 });
 
 test("바깥 스크롤이 생기지 않는다 — 이중 스크롤 회귀 방지", async ({ page }) => {
-  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표"]) {
+  for (const ko of ["오늘", "흐름도", "일정표", "점검", "표", "현황판"]) {
     await tab(page, ko).click();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
@@ -601,4 +605,53 @@ test("기준 계획을 잡으면 요약 HTML 에도 실린다", async ({ page })
   const html = await readFile((await download.path())!, "utf8");
   expect(html).toContain("기준 계획 대비");
   expect(html).toContain("기준 계획과 달라진 활동이 없습니다");
+});
+
+/**
+ * 현황판은 **읽기 전용**이다. 단위 테스트는 숫자가 맞는다는 것까지만 말해 준다 — 파일 하나가 깨져도
+ * 나머지가 표에 오르는가, 행을 누르면 정말 그 파일이 열리는가, 편집 손잡이가 정말 없는가는 화면에서만 보인다.
+ */
+test("현황판 — 여러 파일을 한 표에 놓고, 깨진 파일은 한 줄로 말하고, 행을 누르면 그 파일을 연다", async ({ page }) => {
+  await tab(page, "현황판").click();
+  await expect(page.getByText(/읽기만 하고/)).toBeVisible();
+
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "파일 여러 개 고르기" }).click(),
+  ]);
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles(BOARD_FIXTURES);
+
+  const table = page.getByRole("table", { name: "현황판" });
+  await expect(table).toBeVisible();
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+
+  // 기본은 급한 순 — 지연이 있는 B 가 맨 위, 깨진 파일은 맨 뒤
+  await expect(rows.nth(0)).toContainText("설비 B — 지연");
+  await expect(rows.nth(0)).toContainText("+5일"); // 기준 계획 대비 — 기준선의 5일이 지금 10일
+  await expect(rows.nth(0)).toContainText("일 지남"); // 다음 착수 기한을 넘겼다
+  await expect(rows.nth(1)).toContainText("설비 C — 조용");
+  await expect(rows.nth(2)).toContainText("board-broken.cairn");
+  await expect(rows.nth(2).getByRole("alert")).toContainText("못 읽음");
+  await expect(page.getByText(/못 읽음 1/)).toBeVisible();
+
+  // 열 머리를 누르면 그 열로 정렬된다 — 이름순이면 C 가 B 뒤에 온다는 것은 같지만 종료 예정 내림차순이면 C 가 앞
+  await page.getByRole("button", { name: /^종료 예정/ }).click(); // asc
+  await page.getByRole("button", { name: /^종료 예정/ }).click(); // desc
+  await expect(rows.nth(0)).toContainText("설비 C — 조용");
+  await expect(rows.nth(2)).toContainText("board-broken.cairn"); // 오류는 여전히 맨 뒤
+
+  // 편집 손잡이가 없다 — 현황판에 "+ 활동" 이 있으면 1 파일 = 1 프로젝트가 깨진 것
+  await expect(page.getByRole("button", { name: "+ 활동" })).toHaveCount(0);
+
+  // 행을 누르면 그 파일이 열리고 오늘 화면으로 간다
+  await rows.filter({ hasText: "설비 B — 지연" }).click();
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("설비 B — 지연");
+  await expect(tab(page, "오늘")).toHaveAttribute("aria-selected", "true");
+
+  // 돌아오면 같은 곳을 다시 읽고, 열려 있는 파일을 표시한다
+  await tab(page, "현황판").click();
+  await expect(rows).toHaveCount(3);
+  await expect(table.getByText("열려 있음")).toBeVisible();
 });

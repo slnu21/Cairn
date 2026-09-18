@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 6,
+  "project": {
+    "name": "설비 B — 지연",
+    "code": "EQ-B",
+    "owner": "PM-B",
+    "anchor": { "start": "2026-01-05" },
+    "calendarId": "kr-5day"
+  },
+  "template": [
+    { "id": "t-spec", "phaseId": "P1", "name": "사양서", "requirement": "required" },
+    { "id": "t-order", "phaseId": "P1", "name": "발주", "requirement": "required" },
+    { "id": "t-safety", "phaseId": "P1", "name": "안전 검토", "requirement": "recommended" }
+  ],
+  "phases": [{ "id": "P1", "name": "준비", "order": 1, "color": "#2B5FA8" }],
+  "activities": [
+    { "id": "A1", "phaseId": "P1", "name": "사양서 작성", "kind": "task", "adoption": "adopted", "status": "todo", "duration": 10, "basis": "workdays", "templateItemId": "t-spec" },
+    { "id": "A2", "phaseId": "P1", "name": "발주 승인", "kind": "gate", "adoption": "adopted", "status": "todo", "duration": 3, "basis": "workdays", "templateItemId": "t-order" }
+  ],
+  "links": [{ "id": "L01", "from": "A1", "to": "A2", "type": "FS", "lag": 0 }],
+  "gates": [
+    {
+      "activityId": "A2",
+      "criteria": [
+        { "text": "예산 확보", "required": true, "done": true },
+        { "text": "견적 비교표", "required": true, "done": false }
+      ]
+    }
+  ],
+  "calendars": [{ "id": "kr-5day", "weekMask": "1111100", "holidays": [] }],
+  "baseline": {
+    "savedAt": "2026-01-05",
+    "label": "착수 시점",
+    "anchor": { "start": "2026-01-05" },
+    "calendarId": "kr-5day",
+    "calendars": [{ "id": "kr-5day", "weekMask": "1111100", "holidays": [] }],
+    "activities": [
+      { "id": "A1", "name": "사양서 작성", "phaseId": "P1", "kind": "task", "duration": 5, "basis": "workdays" },
+      { "id": "A2", "name": "발주 승인", "phaseId": "P1", "kind": "gate", "duration": 3, "basis": "workdays" }
+    ],
+    "links": [{ "id": "L01", "from": "A1", "to": "A2", "type": "FS", "lag": 0 }]
+  }
+}

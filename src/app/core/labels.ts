@@ -108,6 +108,11 @@ export const TERM = {
   actualStart: "착수 실적",
   actualFinish: "종료 실적",
   actualsHint: "실적이 있으면 계획을 덮습니다 — 착수 실적은 선행·제약을 보지 않고 그 날 시작한 것으로, 종료 실적은 그 날 끝난 것으로 봅니다",
+  /** 기준 계획 대비 종료일 변화. 머리·표·현황판이 같은 말을 쓴다. */
+  vsBaseline: "기준 대비",
+  /** 현황판(v0.15) — 여러 파일을 읽기만 해서 한 표에. */
+  board: "현황판",
+  boardHint: "여러 프로젝트 파일을 읽기만 해서 한 표에 놓습니다 — 여기서는 고치지 않습니다",
 } as const;
 
 /** 일정 표의 네 날짜 열. 약어는 작은 글씨로 병기한다. */
@@ -125,4 +130,5 @@ export const VIEW_LABEL = {
   timeline: { ko: "일정표", en: "Gantt" },
   coverage: { ko: "점검", en: "Checklist" },
   table: { ko: "표", en: "Table" },
+  board: { ko: "현황판", en: "Board" },
 } as const;

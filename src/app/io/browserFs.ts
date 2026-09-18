@@ -7,8 +7,10 @@
 
 import {
   PROJECT_FILE,
+  type FailedFile,
   type FileAdapter,
   type FileKind,
+  type OpenedBatch,
   type OpenedFile,
   type SaveTarget,
 } from "./FileAdapter";
@@ -53,12 +55,13 @@ function download(name: string, data: BlobPart, mime: string): void {
   URL.revokeObjectURL(url);
 }
 
-function pickViaInput(kind: FileKind): Promise<File | null> {
+function pickViaInput(kind: FileKind, multiple = false): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
+    input.multiple = multiple;
     input.accept = `.${kind.extension},application/json`;
-    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.onchange = () => resolve(Array.from(input.files ?? []));
     // 취소는 이벤트가 없는 브라우저가 있다. 그 경우 Promise 가 남지만 부작용은 없다.
     input.click();
   });
@@ -67,6 +70,8 @@ function pickViaInput(kind: FileKind): Promise<File | null> {
 export function createBrowserAdapter(): FileAdapter {
   // 핸들은 경로가 아니다. 합성 키로 들고 있다가 저장할 때 되찾는다.
   const handles = new Map<string, FsaFileHandle>();
+  // <input type=file> 로 고른 파일은 핸들이 없다. 되쓸 수는 없지만 다시 읽을 수는 있어야 한다(현황판 다시 읽기).
+  const plainFiles = new Map<string, File>();
   let counter = 0;
 
   const remember = (handle: FsaFileHandle): string => {
@@ -75,11 +80,64 @@ export function createBrowserAdapter(): FileAdapter {
     return key;
   };
 
+  const rememberFile = (file: File): string => {
+    const key = `browser:${++counter}:${file.name}`;
+    plainFiles.set(key, file);
+    return key;
+  };
+
+  const readKey = async (path: string): Promise<OpenedFile> => {
+    const handle = handles.get(path);
+    if (handle) return { path, name: handle.name, text: await (await handle.getFile()).text() };
+    const file = plainFiles.get(path);
+    if (file) return { path, name: file.name, text: await file.text() };
+    // 새로고침하면 핸들이 사라진다. 브라우저에서는 최근 항목으로 바로 열 수 없다.
+    throw new Error("브라우저에서는 최근 항목을 바로 열 수 없다 — 파일을 다시 선택할 것");
+  };
+
   return {
     kind: "browser",
     // 브라우저는 고른 파일의 실제 경로를 알려주지 않는다. 경로 없는 링크는
     // 데스크톱에서 열리지 않으므로 아예 걸지 못하게 한다.
     canLinkFiles: false,
+    // 폴더 선택기(showDirectoryPicker)는 크로미움뿐이다. 브라우저 모드는 파일 여러 개를 고른다.
+    canPickFolder: false,
+
+    async pickMany(fileKind: FileKind = PROJECT_FILE): Promise<string[] | null> {
+      const { open } = pickers();
+      if (open) {
+        try {
+          const picked = await open({ multiple: true, types: pickerTypes(fileKind) });
+          return picked.length > 0 ? picked.map(remember) : null;
+        } catch (e) {
+          if (isAbort(e)) return null;
+          throw e;
+        }
+      }
+      const files = await pickViaInput(fileKind, true);
+      return files.length > 0 ? files.map(rememberFile) : null;
+    },
+
+    async pickFolder(): Promise<string | null> {
+      throw new Error("브라우저에서는 폴더를 고를 수 없다 — 파일을 여러 개 선택할 것");
+    },
+
+    async readPaths(paths: readonly string[]): Promise<OpenedBatch> {
+      const files: OpenedFile[] = [];
+      const failed: FailedFile[] = [];
+      for (const path of paths) {
+        try {
+          files.push(await readKey(path));
+        } catch (e) {
+          failed.push({ path, name: path.split(":").slice(2).join(":") || path, error: (e as Error).message });
+        }
+      }
+      return { files, failed };
+    },
+
+    async readFolder(folder: string): Promise<OpenedBatch> {
+      throw new Error(`브라우저에서는 폴더를 읽을 수 없다 — 경로: ${folder}`);
+    },
 
     async pickAnyFile(): Promise<string | null> {
       throw new Error("브라우저에서는 파일 경로를 얻을 수 없다 — 데스크톱 앱에서 걸 것");
@@ -102,20 +160,12 @@ export function createBrowserAdapter(): FileAdapter {
           throw e;
         }
       }
-      const file = await pickViaInput(fileKind);
+      const [file] = await pickViaInput(fileKind);
       if (!file) return null;
-      return { path: `browser:0:${file.name}`, name: file.name, text: await file.text() };
+      return { path: rememberFile(file), name: file.name, text: await file.text() };
     },
 
-    async openPath(path: string): Promise<OpenedFile> {
-      const handle = handles.get(path);
-      if (!handle) {
-        // 새로고침하면 핸들이 사라진다. 브라우저에서는 최근 항목으로 바로 열 수 없다.
-        throw new Error("브라우저에서는 최근 항목을 바로 열 수 없다 — 파일을 다시 선택할 것");
-      }
-      const text = await (await handle.getFile()).text();
-      return { path, name: handle.name, text };
-    },
+    openPath: readKey,
 
     async save(
       target: SaveTarget,
