@@ -33,7 +33,8 @@ describe("agent/cairn/reference", () => {
   });
 
   it("SKILL.md 는 프론트매터와 '결정은 사람이 한다' 원칙을 갖고 있다", () => {
-    const skill = readFileSync(join(REFERENCE, "..", "SKILL.md"), "utf8");
+    // autocrlf 체크아웃이면 CRLF 다 — 프론트매터 판정도 줄바꿈을 고른 뒤에 (워크트리 새 파일은 LF 라 거기서만 통과했다)
+    const skill = readFileSync(join(REFERENCE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
     expect(skill.startsWith("---\nname: cairn\n")).toBe(true);
     expect(skill).toMatch(/결정은 사람이 한다/);
     expect(skill).toMatch(/English summary/);
