@@ -12,6 +12,7 @@ import { coverage } from "./core/coverage";
 import { buildDashboard, dashboardTotals, type DashboardEntry, type DashboardRow } from "./core/dashboard";
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
+import { inspectExternal, type ExternalChange } from "./core/external";
 import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
 import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
@@ -111,6 +112,15 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [note, setNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
+  /**
+   * 바깥에서 바뀐 파일(v0.16). `diskText` 는 `path` 의 파일에 마지막으로 읽거나 쓴 내용 — 창이 포커스될 때와
+   * 저장 직전에 디스크와 견준다(`core/external`). 내 편집과 겹치면 `external` 에 담아 묻고, 그동안 자동 저장은
+   * 멈춘다. 에이전트·CLI 가 고친 파일을 자동 저장이 조용히 덮어쓰는 것이 단일 파일 포맷의 유일한 사고다.
+   */
+  const diskText = useRef<string | null>(null);
+  const [external, setExternal] = useState<
+    (Extract<ExternalChange, { kind: "conflict" | "broken" }> & { disk: string }) | null
+  >(null);
   const [view, setView] = useState<ViewId>("flow");
   const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -174,6 +184,8 @@ export function App() {
   const load = useCallback(
     (text: string, filePath: string, fileName: string) => {
       const parsed = parseDoc(text);
+      diskText.current = text;
+      setExternal(null);
       setHistory(initHistory(parsed));
       setPath(filePath);
       setName(fileName);
@@ -213,17 +225,51 @@ export function App() {
     [adapter, load, recent],
   );
 
+  /**
+   * 디스크가 마지막으로 알던 내용과 다른지 본다. 내 편집이 없으면 그 자리에서 다시 읽고, 있으면 `external` 에
+   * 담아 묻는다. **저장을 멈춰야 하면 `true`.** 파일을 읽지 못하면(지워짐·옮겨짐) 저장 쪽이 알아서 말한다.
+   */
+  const checkExternal = useCallback(async (): Promise<boolean> => {
+    if (!path || diskText.current === null) return false;
+    let disk: string;
+    try {
+      disk = (await adapter.openPath(path)).text;
+    } catch {
+      return false;
+    }
+    const change = inspectExternal(diskText.current, disk, dirty, { parse: parseDoc });
+    switch (change.kind) {
+      case "none":
+        diskText.current = disk;
+        return false;
+      case "reload":
+        diskText.current = disk;
+        setHistory(initHistory(change.doc));
+        setDirty(false);
+        // 고르고 있던 활동이 아직 있으면 그대로 둔다 — 바깥에서 다른 활동을 고쳤을 뿐이다
+        setSelectedId((id) => (id && change.doc.activities.some((a) => a.id === id) ? id : null));
+        setNote({ kind: "ok", text: `${name} 이(가) 바깥에서 바뀌어 다시 읽었다` });
+        return false;
+      case "conflict":
+      case "broken":
+        setExternal({ ...change, disk });
+        return true;
+    }
+  }, [adapter, path, dirty, name]);
+
   const doSave = useCallback(
     async (asNew: boolean) => {
       if (busy.current) return;
       busy.current = true;
       try {
+        // 바깥이 바뀌었으면 덮어쓰지 않는다 — 묻는 띠가 뜨고, 사람이 고르면 그때 쓴다
+        if (!asNew && (await checkExternal())) return;
         const suggested = toFileName(doc.project.name);
-        const saved = await adapter.save(
-          { path: asNew ? null : path, suggestedName: suggested },
-          serializeDoc(doc),
-        );
+        const text = serializeDoc(doc);
+        const saved = await adapter.save({ path: asNew ? null : path, suggestedName: suggested }, text);
         if (!saved) return;
+        diskText.current = text;
+        setExternal(null);
         setPath(saved);
         const fileName = saved.split(/[\\/]/).pop() ?? suggested;
         setName(fileName);
@@ -236,15 +282,49 @@ export function App() {
         busy.current = false;
       }
     },
-    [adapter, doc, path, remember],
+    [adapter, checkExternal, doc, path, remember],
   );
 
   // 자동 저장 — 경로를 아는 문서만. 한 번도 저장하지 않은 문서를 몰래 어딘가에 쓰지 않는다.
+  // 바깥 변경을 묻는 동안은 멈춘다 — 답하기 전에 타이머가 덮어쓰면 물어본 의미가 없다.
   useEffect(() => {
-    if (!dirty || !path) return;
+    if (!dirty || !path || external) return;
     const timer = setTimeout(() => void doSave(false), AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [dirty, path, doc, doSave]);
+  }, [dirty, path, doc, doSave, external]);
+
+  // 창으로 돌아올 때마다 디스크를 한 번 본다. 파일 감시자 없이도 "에이전트가 고친 뒤 창을 누르면 보인다"가 된다.
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === "hidden" || busy.current || external) return;
+      void checkExternal();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [checkExternal, external]);
+
+  /** 바깥 내용을 받아들인다 — 내 편집은 버린다. 읽히지 않는 내용(`broken`)은 받아들일 수 없다. */
+  const acceptExternal = () => {
+    if (!external || external.kind !== "conflict") return;
+    diskText.current = external.disk;
+    setHistory(initHistory(external.doc));
+    setDirty(false);
+    setSelectedId(null);
+    setExternal(null);
+    setNote({ kind: "ok", text: `${name} 을(를) 디스크 내용으로 다시 읽었다` });
+  };
+
+  /** 내 편집으로 덮어쓴다. 디스크에 있던 내용은 셸이 `.bak1` 로 밀어 두므로 아주 사라지지는 않는다. */
+  const overwriteExternal = () => {
+    if (!external) return;
+    diskText.current = external.disk;
+    setExternal(null);
+    void doSave(false);
+  };
 
   // 브라우저 date 입력은 타이핑 도중 "20260-07-06" 이나 빈 문자열을 내보낸다.
   // 그대로 넘기면 스케줄러가 던지고 화면이 죽는다. 완성된 날짜만 받는다.
@@ -264,6 +344,8 @@ export function App() {
 
   const reset = () => {
     setHistory(initHistory(EQUIPMENT_INTRO_DOC));
+    diskText.current = null;
+    setExternal(null);
     setPath(null);
     setName("예시 프로젝트 (저장 안 됨)");
     setDirty(false);
@@ -297,6 +379,8 @@ export function App() {
   const createProject = (next: CairnDoc) => {
     // 새 프로젝트는 이력을 새로 시작한다 — 되돌려서 남의 프로젝트로 돌아가면 안 된다.
     setHistory(initHistory(next));
+    diskText.current = null;
+    setExternal(null);
     setPath(null);
     setName(`${next.project.name} (저장 안 됨)`);
     setDirty(true);
@@ -933,6 +1017,43 @@ export function App() {
           )}
         </div>
 
+        {external && (
+          <div
+            role="alert"
+            style={{
+              margin: "0 0 10px",
+              padding: "8px 11px",
+              borderRadius: 6,
+              fontSize: 12.5,
+              background: "#FDF6E7",
+              border: "1px solid #E8D3A6",
+              color: T.ink,
+              display: "flex",
+              gap: 10,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <span style={{ flex: 1, minWidth: 240 }}>
+              <b>{name}</b> 이(가) 바깥에서 바뀌었습니다.{" "}
+              {external.kind === "conflict"
+                ? "여기에도 저장 안 된 편집이 있어 어느 쪽을 남길지 정할 때까지 저장하지 않습니다."
+                : `바뀐 내용을 읽을 수 없습니다 — ${external.error}`}
+            </span>
+            {external.kind === "conflict" && (
+              <button style={button} onClick={acceptExternal} title="디스크의 내용을 받아들이고 여기서 한 편집은 버립니다">
+                디스크 내용으로 다시 읽기
+              </button>
+            )}
+            <button
+              style={{ ...button, borderColor: T.critical, color: T.critical }}
+              onClick={overwriteExternal}
+              title="디스크의 내용을 이 화면의 내용으로 덮어씁니다 (이전 내용은 .bak1 에 남습니다)"
+            >
+              내 편집으로 덮어쓰기
+            </button>
+          </div>
+        )}
         {note && (
           <div
             style={{

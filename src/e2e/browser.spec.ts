@@ -655,3 +655,101 @@ test("현황판 — 여러 파일을 한 표에 놓고, 깨진 파일은 한 줄
   await expect(rows).toHaveCount(3);
   await expect(table.getByText("열려 있음")).toBeVisible();
 });
+
+/**
+ * 바깥에서 바뀐 파일(에이전트·CLI·편집기). 앱은 파일을 감시하지 않고 **창이 포커스될 때와 저장 직전에** 디스크를
+ * 견준다 — 그 판정은 단위 테스트(`core/external`)가 맡고, 여기서는 **자동 저장이 남의 변경을 덮어쓰지 않는가**와
+ * 묻는 띠가 실제로 뜨고 두 버튼이 각자 약속한 일을 하는가만 본다.
+ *
+ * File System Access 핸들을 가짜로 끼운다 — `getFile()` 이 `window.__disk` 를 읽고 `createWritable()` 이 거기 쓴다.
+ * 그래서 "디스크"를 테스트가 마음대로 바꿀 수 있다. 데스크톱은 같은 App 코드가 Tauri 어댑터로 읽을 뿐이다.
+ */
+test("바깥에서 바뀐 파일 — 편집이 없으면 다시 읽고, 있으면 묻고, 답하기 전엔 저장하지 않는다", async ({ page }) => {
+  const original = await readFile(fileURLToPath(new URL("./fixtures/board-quiet.cairn", import.meta.url)), "utf8");
+  await page.addInitScript((text: string) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__disk = { text };
+    const disk = w.__disk as { text: string };
+    w.showOpenFilePicker = async () => [
+      {
+        name: "외부.cairn",
+        getFile: async () => new File([disk.text], "외부.cairn", { type: "application/json" }),
+        createWritable: async () => ({
+          write: async (data: string | Blob) => {
+            disk.text = typeof data === "string" ? data : await data.text();
+          },
+          close: async () => {},
+        }),
+      },
+    ];
+  }, original);
+  await page.goto("/");
+  const disk = () => page.evaluate(() => (window as unknown as { __disk: { text: string } }).__disk.text);
+  const setDisk = (text: string) => page.evaluate((t) => ((window as unknown as { __disk: { text: string } }).__disk.text = t), text);
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const renamed = (name: string) => JSON.stringify({ ...JSON.parse(original), project: { ...JSON.parse(original).project, name } }, null, 2);
+
+  await page.getByRole("button", { name: "열기", exact: true }).click();
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("설비 C — 조용");
+
+  // 1. 편집이 없으면 포커스에서 그냥 바꿔 끼운다
+  await setDisk(renamed("에이전트가 고침 1"));
+  await focus();
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("에이전트가 고침 1");
+  await expect(page.getByText(/바깥에서 바뀌어 다시 읽었다/)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // 2. 편집이 있으면 묻는다 — 그리고 자동 저장(2초)이 답하기 전에 덮어쓰지 않는다
+  await setDisk(renamed("에이전트가 고침 2"));
+  await page.getByLabel("프로젝트 코드").fill("MINE-1");
+  await page.getByLabel("프로젝트 코드").press("Enter");
+  await expect(page.getByText("● 저장 안 됨")).toBeVisible();
+  await focus();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("바깥에서 바뀌었습니다");
+  await expect(alert.getByRole("button", { name: "디스크 내용으로 다시 읽기" })).toBeVisible();
+  await page.waitForTimeout(2_600);
+  expect(JSON.parse(await disk()).project.name, "묻는 동안 자동 저장이 덮어썼다").toBe("에이전트가 고침 2");
+  expect(JSON.parse(await disk()).project.code).toBe("EQ-C");
+
+  // 디스크 쪽을 받아들이면 내 편집(코드)은 버려진다
+  await alert.getByRole("button", { name: "디스크 내용으로 다시 읽기" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("프로젝트 이름")).toHaveValue("에이전트가 고침 2");
+  await expect(page.getByLabel("프로젝트 코드")).toHaveValue("EQ-C");
+  await expect(page.getByText("● 저장 안 됨")).toHaveCount(0);
+
+  // 3. 내 편집으로 덮어쓰기 — 디스크가 내 것이 된다
+  await setDisk(renamed("에이전트가 고침 3"));
+  await page.getByLabel("프로젝트 코드").fill("MINE-2");
+  await page.getByLabel("프로젝트 코드").press("Enter");
+  await expect(page.getByText("● 저장 안 됨")).toBeVisible();
+  await focus();
+  await expect(page.getByRole("alert")).toContainText("바깥에서 바뀌었습니다");
+  await page.getByRole("alert").getByRole("button", { name: "내 편집으로 덮어쓰기" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect.poll(async () => JSON.parse(await disk()).project.code as string).toBe("MINE-2");
+  expect(JSON.parse(await disk()).project.name).toBe("에이전트가 고침 2");
+
+  // 4. 읽히지 않는 내용(반쯤 쓴 파일)도 조용히 덮어쓰지 않는다 — 받아들일 수는 없으니 버튼은 하나
+  await setDisk("{ 반쯤 쓴");
+  await focus();
+  await expect(page.getByRole("alert")).toContainText("읽을 수 없습니다");
+  await expect(page.getByRole("alert").getByRole("button", { name: "디스크 내용으로 다시 읽기" })).toHaveCount(0);
+  await page.getByLabel("프로젝트 코드").fill("MINE-3");
+  await page.getByLabel("프로젝트 코드").press("Enter");
+  await page.waitForTimeout(2_600);
+  expect(await disk(), "읽히지 않는 파일을 자동 저장이 덮어썼다").toBe("{ 반쯤 쓴");
+  await page.getByRole("alert").getByRole("button", { name: "내 편집으로 덮어쓰기" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // 띠는 바로 사라지고 쓰기는 그 뒤에 끝난다 — 디스크가 내 것이 될 때까지 기다린다
+  await expect
+    .poll(async () => {
+      try {
+        return JSON.parse(await disk()).project.code as string;
+      } catch {
+        return null;
+      }
+    })
+    .toBe("MINE-3");
+});
