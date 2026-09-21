@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 6,
+  "project": {
+    "name": "예시 — 검사기 도입",
+    "code": "EX-01",
+    "owner": "PM",
+    "anchor": { "start": "2026-10-05" },
+    "calendarId": "kr-5day"
+  },
+  "template": [
+    { "id": "spec", "phaseId": "P1", "name": "사양서 작성", "requirement": "required",
+      "guidance": "검수 기준은 계약 전에 적는다", "deliverables": ["사양서", "검수 기준서"] },
+    { "id": "customs", "phaseId": "P1", "name": "수입 통관 검토", "requirement": "conditional",
+      "condition": "해외 조달 시" },
+    { "id": "fabrication", "phaseId": "P2", "name": "제작", "requirement": "required" }
+  ],
+  "phases": [
+    { "id": "P1", "name": "사양·계약", "order": 1, "color": "#2B5FA8" },
+    { "id": "P2", "name": "제작·설치", "order": 2, "color": "#B5761E" }
+  ],
+  "activities": [
+    { "id": "spec", "phaseId": "P1", "name": "사양서 작성", "kind": "gate", "adoption": "adopted",
+      "status": "doing", "duration": 10, "basis": "workdays", "templateItemId": "spec", "owner": "PM",
+      "actualStart": "2026-10-05",
+      "deliverables": [ { "name": "사양서", "done": true }, { "name": "검수 기준서", "done": false } ] },
+    { "id": "customs", "phaseId": "P1", "name": "수입 통관 검토", "kind": "task", "adoption": "na",
+      "naReason": "국내 업체 조달", "status": "todo", "duration": 10, "basis": "workdays", "templateItemId": "customs" },
+    { "id": "fabrication", "phaseId": "P2", "name": "제작", "kind": "task", "adoption": "adopted",
+      "status": "todo", "duration": 42, "basis": "calendardays", "templateItemId": "fabrication", "party": "A사",
+      "notes": "외부 리드타임 — 주말에도 흐르므로 달력일" },
+    { "id": "A1", "phaseId": "P2", "name": "설치 완료", "kind": "milestone", "adoption": "adopted",
+      "status": "todo", "duration": 0, "basis": "workdays", "deadline": "2026-12-18" }
+  ],
+  "links": [
+    { "id": "L01", "from": "spec", "to": "fabrication", "type": "FS", "lag": 0 },
+    { "id": "L02", "from": "fabrication", "to": "A1", "type": "FS", "lag": 3 }
+  ],
+  "gates": [
+    { "activityId": "spec", "criteria": [
+      { "text": "사양서 승인", "required": true, "done": true },
+      { "text": "예산 확보 확인", "required": true, "done": false }
+    ] }
+  ],
+  "calendars": [
+    { "id": "kr-5day", "weekMask": "1111100", "holidays": ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-09", "2026-12-25"] }
+  ]
+}

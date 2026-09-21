@@ -41,6 +41,21 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **실적** — 활동에 착수·종료 실적 두 날짜를 적으면 계획을 덮습니다. 늦게 시작한 만큼 후행이 밀리고, 끝난 활동은 임계경로에서 빠집니다. 진척률·공수·타임시트는 없습니다. 템플릿으로 저장할 때 실제 걸린 날수를 기본 소요로 쓸 수 있습니다.
 - **현황판** — 폴더를 지정하거나 파일을 여러 개 골라 프로젝트 여러 개를 한 표에 놓습니다(종료 예정 · 기준 대비 · 미정 · 지연 · 게이트 미충족 · 다음 착수 기한). 읽기만 하고, 행을 누르면 그 파일을 엽니다 — 1 파일 = 1 프로젝트는 그대로입니다. 못 읽는 파일도 한 줄로 보입니다.
 
+## 에이전트와 함께 쓰기
+
+프로젝트 하나가 JSON 파일 하나라서, Claude Code 같은 코딩 에이전트가 기획서를 읽고 초안을 만들거나 회의록으로 실적을 갱신할 수 있습니다.
+배포 zip 의 `agent\` 폴더에 에이전트가 읽는 가이드(스킬)가, `cli\` 에 명령줄 도구 `cairn` 이 들어 있습니다(Node 18+ 필요).
+
+```powershell
+cli\cairn new --template equipment-intro --name "라인3 검사기" --start 2026-10-05 --out 라인3.cairn
+cli\cairn set 라인3.cairn customs --na "국내 조달"       # 해당없음엔 사유가 필수 — 없으면 거절
+cli\cairn show 라인3.cairn                               # 일정·여유·임계경로·미정 목록
+```
+
+원칙은 하나입니다 — **에이전트는 초안을 만들고, 결정은 사람이 합니다.** 근거 없는 항목은 미정으로 남깁니다.
+앱이 그 파일을 열어 두고 있어도 괜찮습니다. 바깥에서 바뀐 것을 알아채고, 저장 안 된 편집이 있으면 어느 쪽을 남길지 묻습니다.
+자세한 것은 [`agent/README.md`](./agent/README.md).
+
 ## 개발
 
 ```powershell
@@ -49,6 +64,7 @@ npm install
 npm run dev        # 브라우저에서 실행
 npm run test       # 단위 테스트
 npm run build      # 타입 체크 + 빌드
+npm run build:cli  # 명령줄 도구 → dist-cli/cairn.mjs
 ```
 
 ## 라이선스
@@ -102,6 +118,21 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Actuals** — two dates per activity, actual start and actual finish, override the plan: successors move with reality and finished activities leave the critical path. No percent-complete, no timesheets. Saving a template can take measured durations as defaults.
 - **Board** — point at a folder or pick several files and see every project in one table (finish, vs. baseline, undecided, late, unmet gates, next latest start). Read-only: click a row to open that file — one file is still one project. Files that cannot be read show up as a row, not as a silent gap.
 
+## Using it with an AI agent
+
+One project is one JSON file, so a coding agent (Claude Code and the like) can draft a project from a brief or update actuals from meeting notes.
+The release zip ships the guide the agent reads in `agent\` (a Claude Code skill) and a command-line tool `cairn` in `cli\` (Node 18+).
+
+```powershell
+cli\cairn new --template equipment-intro --name "Line 3 inspector" --start 2026-10-05 --out line3.cairn
+cli\cairn set line3.cairn customs --na "domestic sourcing"   # N/A needs a reason — refused otherwise
+cli\cairn show line3.cairn                                    # schedule, float, critical path, undecided items
+```
+
+One principle: **the agent drafts, the human decides.** Items without grounds stay undecided.
+The app may keep the file open: it notices outside changes and, if it has unsaved edits, asks which side to keep.
+Details in [`agent/README.md`](./agent/README.md).
+
 ## Development
 
 ```powershell
@@ -110,6 +141,7 @@ npm install
 npm run dev        # run in a browser
 npm run test       # unit tests
 npm run build      # typecheck + build
+npm run build:cli  # command-line tool → dist-cli/cairn.mjs
 ```
 
 ## License
