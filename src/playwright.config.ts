@@ -29,7 +29,8 @@ export default defineConfig({
     {
       name: "browser",
       testMatch: /browser\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"], baseURL: BASE_URL },
+      // 크로미움을 받지 않은 머신(이 개발 PC)은 설치된 Edge 로: `CAIRN_E2E_CHANNEL=msedge`
+      use: { ...devices["Desktop Chrome"], baseURL: BASE_URL, ...(process.env.CAIRN_E2E_CHANNEL ? { channel: process.env.CAIRN_E2E_CHANNEL } : {}) },
     },
     {
       name: "desktop",

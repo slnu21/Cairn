@@ -14,6 +14,8 @@ import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { inspectExternal, type ExternalChange } from "./core/external";
 import { exampleDoc } from "./core/example";
+import { findBuiltInTemplate } from "./core/templates";
+import { isWebPage, takeTemplateParam } from "./web/page";
 import { scheduleCsv } from "./core/csv";
 import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
@@ -138,6 +140,9 @@ export function App() {
   const [showUndecided, setShowUndecided] = useState(true);
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
+  /** 웹판 템플릿 페이지에서 "이 템플릿으로 시작"으로 왔을 때 대화상자에 골라 둘 템플릿. */
+  const [startTemplate, setStartTemplate] = useState<string | undefined>(undefined);
+  const web = useMemo(() => isWebPage(), []);
   const [showSaveTemplate, setShowSaveTemplate] = useState(false);
   /** 템플릿 보관함. 앱 데이터에 남는다 — 상태에만 두면 껐다 켤 때 사라진다(v0.11 까지 그랬다). */
   const [library, setLibrary] = useState<ProjectTemplate[]>([]);
@@ -314,6 +319,20 @@ export function App() {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // 웹판: /?template=<id> 로 왔으면 그 템플릿을 골라 둔 새 프로젝트 대화상자부터 연다
+  useEffect(() => {
+    if (!web) return;
+    const id = takeTemplateParam(
+      window.location,
+      (url) => window.history.replaceState(null, "", url),
+      (x) => !!findBuiltInTemplate(x),
+    );
+    if (id) {
+      setStartTemplate(id);
+      setShowNewProject(true);
+    }
+  }, [web]);
 
   // 잘 됐다는 알림은 읽을 만큼만 머문다 — 남아 있으면 다음 알림처럼 보인다. 실패는 사용자가 볼 때까지 둔다.
   useEffect(() => {
@@ -726,6 +745,19 @@ export function App() {
       <header style={{ padding: "10px 20px 0", background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
           <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>Cairn</span>
+          {web && (
+            <span
+              title="계속 고쳐 가는 중입니다 — 파일 형식은 다음 판에서도 열리게 유지합니다"
+              style={{ alignSelf: "center", fontSize: 10.5, fontWeight: 700, color: "#8a4b00", background: "#fff1d6", border: "1px solid #f0d29a", borderRadius: 999, padding: "2px 7px" }}
+            >
+              베타
+            </span>
+          )}
+          {web && (
+            <a href="#about" style={{ alignSelf: "center", fontSize: 12, color: T.ink2 }}>
+              사용법·소개 ↓
+            </a>
+          )}
           {/* 이름·코드·담당자는 제자리에서 고친다 — 만든 뒤 바꿀 길이 없었다 */}
           <DraftInput
             value={doc.project.name}
@@ -1267,6 +1299,7 @@ export function App() {
         extraTemplates={library}
         onCancel={() => setShowNewProject(false)}
         onCreate={createProject}
+        initialTemplateId={startTemplate}
         onImportTemplate={() => void importTemplate()}
         onRemoveTemplate={(id) => void removeFromLibrary(id)}
       />

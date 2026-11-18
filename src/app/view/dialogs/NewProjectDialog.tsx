@@ -24,6 +24,8 @@ export interface NewProjectDialogProps {
   onImportTemplate: () => void;
   /** 보관함의 템플릿을 뺀다. 내장 템플릿에는 없다. */
   onRemoveTemplate?: (id: string) => void;
+  /** 열릴 때 골라 둘 템플릿 — 웹판 템플릿 페이지의 "이 템플릿으로 시작". 없거나 모르는 id 면 첫 템플릿. */
+  initialTemplateId?: string;
 }
 
 const BLANK = "__blank__";
@@ -46,6 +48,7 @@ export function NewProjectDialog({
   onCreate,
   onImportTemplate,
   onRemoveTemplate,
+  initialTemplateId,
 }: NewProjectDialogProps) {
   // 보관함(내 템플릿)이 먼저다 — 프레임워크로 쓰는 사람이 늘 고르는 것은 자기 표준이다
   const templates = [...extraTemplates, ...BUILT_IN_TEMPLATES];
@@ -65,7 +68,9 @@ export function NewProjectDialog({
     setOwner("");
     setStart(todayLocal());
     setWithHolidays(true);
-    setTemplateId(templates[0]?.id ?? BLANK);
+    setTemplateId(
+      initialTemplateId && templates.some((t) => t.id === initialTemplateId) ? initialTemplateId : (templates[0]?.id ?? BLANK),
+    );
     // templates 는 렌더마다 새 배열이라 의존성에 넣지 않는다 — 열릴 때 한 번이면 된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -144,6 +149,7 @@ export function NewProjectDialog({
                 <button
                   onClick={() => setTemplateId(t.id)}
                   aria-label={`템플릿 ${t.name}`}
+                  aria-pressed={templateId === t.id}
                   style={{ ...card(templateId === t.id), position: "relative" }}
                 >
                   <span style={{ fontWeight: 600, fontSize: 13, letterSpacing: "-0.01em" }}>
