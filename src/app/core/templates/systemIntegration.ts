@@ -1,4 +1,6 @@
 import type { ProjectTemplate } from "../template";
+import { SI_KNOWLEDGE } from "./systemIntegration.knowledge";
+import { withKnowledge } from "./knowledge";
 
 /**
  * 시스템 구축(SI) — 산출물 승인 흐름이 촘촘한 형태.
@@ -6,7 +8,8 @@ import type { ProjectTemplate } from "../template";
  * 이 템플릿의 요지: **각 단계의 끝에 승인 게이트가 있다.** 요구사항이 확정되지 않은 채
  * 설계로 넘어가면 그 비용은 시험 단계에서 몇 배로 돌아온다.
  */
-export const SI_TEMPLATE: ProjectTemplate = {
+/** 뼈대(항목·소요·연결). 조건·요령·산출물은 `systemIntegration.knowledge.ts` 가 붙인다. */
+const SKELETON: ProjectTemplate = {
   id: "system-integration",
   name: "시스템 구축(SI)",
   version: 2,
@@ -124,3 +127,5 @@ export const SI_TEMPLATE: ProjectTemplate = {
     { from: "cutover", to: "ops-handover" },
   ],
 };
+
+export const SI_TEMPLATE: ProjectTemplate = withKnowledge(SKELETON, SI_KNOWLEDGE);

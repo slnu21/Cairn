@@ -11,6 +11,12 @@ import {
   type ProjectTemplate,
 } from "./template";
 import { BUILT_IN_TEMPLATES, EQUIPMENT_INTRO_TEMPLATE, findBuiltInTemplate } from "./templates";
+import { EQUIPMENT_INTRO_KNOWLEDGE } from "./templates/equipmentIntro.knowledge";
+import type { TemplateKnowledge } from "./templates/knowledge";
+import { NEW_PRODUCT_KNOWLEDGE } from "./templates/newProduct.knowledge";
+import { OUTSOURCING_KNOWLEDGE } from "./templates/outsourcing.knowledge";
+import { POC_KNOWLEDGE } from "./templates/poc.knowledge";
+import { SI_KNOWLEDGE } from "./templates/systemIntegration.knowledge";
 
 const OPTIONS = { name: "테스트 프로젝트", start: "2026-09-07" };
 
@@ -193,8 +199,39 @@ describe("toProjectTemplate — 지금 프로젝트를 템플릿으로", () => {
 });
 
 describe("픽스처와 내장 템플릿이 어긋나지 않는다", () => {
-  it("항목이 같다", () => {
-    expect(templateItems(EQUIPMENT_INTRO_TEMPLATE)).toEqual(EQUIPMENT_INTRO_ITEMS);
+  it("항목이 같다(뼈대 — 지식은 픽스처에 없다)", () => {
+    const bare = templateItems(EQUIPMENT_INTRO_TEMPLATE).map(({ id, phaseId, name, requirement }) => ({ id, phaseId, name, requirement }));
+    expect(bare).toEqual(EQUIPMENT_INTRO_ITEMS);
+  });
+});
+
+/**
+ * 지식. 이 도구의 품질은 템플릿에 담긴 지식의 품질이다 — "조건부: 보안 설계"를 보고 언제 해당하는지
+ * 모르면 결정하는 사람이 매번 다시 묻는다(2026-11-18 사용성 검토).
+ */
+describe("내장 템플릿은 지식을 들고 있다", () => {
+  const knowledge: Record<string, TemplateKnowledge> = {
+    "equipment-intro": EQUIPMENT_INTRO_KNOWLEDGE,
+    "system-integration": SI_KNOWLEDGE,
+    "new-product": NEW_PRODUCT_KNOWLEDGE,
+    poc: POC_KNOWLEDGE,
+    outsourcing: OUTSOURCING_KNOWLEDGE,
+  };
+  it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s", (_name, template) => {
+    const k = knowledge[template.id];
+    expect(k, "지식 파일이 없다").toBeDefined();
+    const ids = new Set(template.items.map((i) => i.id));
+    for (const id of Object.keys(k)) expect(ids.has(id), `지식의 ${id} 가 템플릿에 없다(오타?)`).toBe(true);
+    for (const item of template.items) {
+      expect(item.guidance?.trim(), `${item.id} 요령 없음`).toBeTruthy();
+      if (item.requirement === "conditional") expect(item.condition?.trim(), `${item.id} 조건 없음`).toBeTruthy();
+      else expect(item.condition, `${item.id} 는 조건부가 아닌데 조건이 있다`).toBeUndefined();
+    }
+    // 새 프로젝트에서는 산출물이 활동의 체크리스트로 깔린다
+    const doc = instantiateProject(template, OPTIONS);
+    const withDeliverables = doc.activities.filter((a) => a.deliverables?.length);
+    expect(withDeliverables.length).toBeGreaterThan(0);
+    expect(() => validate(doc)).not.toThrow();
   });
 });
 

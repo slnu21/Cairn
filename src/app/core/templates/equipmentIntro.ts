@@ -1,4 +1,6 @@
 import type { ProjectTemplate } from "../template";
+import { EQUIPMENT_INTRO_KNOWLEDGE } from "./equipmentIntro.knowledge";
+import { withKnowledge } from "./knowledge";
 
 /**
  * 설비·장비 도입 — 외부 리드타임이 일정을 지배하는 형태.
@@ -6,7 +8,8 @@ import type { ProjectTemplate } from "../template";
  * 이 템플릿의 요지: **제작은 달력일로 흐른다.** 근무일로 세면 42일짜리가 2주 넘게
  * 낙관적으로 나오고, 그 착각 위에 설치·시운전 일정이 전부 얹힌다.
  */
-export const EQUIPMENT_INTRO_TEMPLATE: ProjectTemplate = {
+/** 뼈대(항목·소요·연결). 조건·요령·산출물은 `equipmentIntro.knowledge.ts` 가 붙인다. */
+const SKELETON: ProjectTemplate = {
   id: "equipment-intro",
   name: "설비·장비 도입",
   version: 3,
@@ -140,3 +143,5 @@ export const EQUIPMENT_INTRO_TEMPLATE: ProjectTemplate = {
     { from: "handover", to: "stabilize" },
   ],
 };
+
+export const EQUIPMENT_INTRO_TEMPLATE: ProjectTemplate = withKnowledge(SKELETON, EQUIPMENT_INTRO_KNOWLEDGE);

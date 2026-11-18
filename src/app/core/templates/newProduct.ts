@@ -1,4 +1,6 @@
 import type { ProjectTemplate } from "../template";
+import { NEW_PRODUCT_KNOWLEDGE } from "./newProduct.knowledge";
+import { withKnowledge } from "./knowledge";
 
 /**
  * 신제품 개발 — 설계 반복이 있고, 금형·부품 같은 외부 리드타임이 끼는 형태.
@@ -6,7 +8,8 @@ import type { ProjectTemplate } from "../template";
  * 이 템플릿의 요지: **금형과 부품 조달은 달력일로 흐른다.** 설계가 하루 늦으면
  * 금형 착수가 하루 늦고, 그건 그대로 양산 일정이 된다.
  */
-export const NEW_PRODUCT_TEMPLATE: ProjectTemplate = {
+/** 뼈대(항목·소요·연결). 조건·요령·산출물은 `newProduct.knowledge.ts` 가 붙인다. */
+const SKELETON: ProjectTemplate = {
   id: "new-product",
   name: "신제품 개발",
   version: 2,
@@ -108,3 +111,5 @@ export const NEW_PRODUCT_TEMPLATE: ProjectTemplate = {
     { from: "cert-test", to: "mp-gate" },
   ],
 };
+
+export const NEW_PRODUCT_TEMPLATE: ProjectTemplate = withKnowledge(SKELETON, NEW_PRODUCT_KNOWLEDGE);

@@ -17,8 +17,15 @@ import {
 } from "./templateSync";
 
 const doc = EQUIPMENT_INTRO_DOC;
-/** 픽스처가 가리키는 판 그대로의 표준 — 내장 템플릿 판이 올라가도 "같은 판" 시험이 흔들리지 않게. */
-const v2: ProjectTemplate = { ...EQUIPMENT_INTRO_TEMPLATE, version: doc.project.templateRef!.version };
+/**
+ * 픽스처가 가리키는 판 그대로의 표준 — 내장 템플릿 판이 올라가고 지식(조건·요령·산출물)이 붙어도
+ * "같은 판" 시험이 흔들리지 않게 뼈대만 남긴다. 픽스처는 지식이 없던 시절의 문서다.
+ */
+const v2: ProjectTemplate = {
+  ...EQUIPMENT_INTRO_TEMPLATE,
+  version: doc.project.templateRef!.version,
+  items: EQUIPMENT_INTRO_TEMPLATE.items.map(({ condition, guidance, deliverables, ...bare }) => bare),
+};
 
 /** v3: 항목 하나 추가(필수, 조건·산출물 포함) · 하나 삭제 · 하나 변경(권장 → 필수, 요령). */
 const v3: ProjectTemplate = {
