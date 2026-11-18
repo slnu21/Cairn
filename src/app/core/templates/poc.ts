@@ -9,7 +9,7 @@ import type { ProjectTemplate } from "../template";
 export const POC_TEMPLATE: ProjectTemplate = {
   id: "poc",
   name: "기술 검증(PoC)",
-  version: 1,
+  version: 2,
   description:
     "가설과 성공 기준을 먼저 못 박고, 확산 여부 판단으로 끝나는 짧은 형태. 4~8주 규모.",
   phases: [
@@ -62,10 +62,13 @@ export const POC_TEMPLATE: ProjectTemplate = {
     { from: "hypothesis", to: "success-criteria" },
     { from: "success-criteria", to: "scope" },
     { from: "scope", to: "budget" },
+    { from: "budget", to: "build" },
     { from: "scope", to: "data" },
     { from: "scope", to: "env" },
     { from: "scope", to: "vendor-poc" },
+    { from: "vendor-poc", to: "build" },
     { from: "data", to: "security-review" },
+    { from: "security-review", to: "build" },
     { from: "data", to: "baseline" },
     { from: "env", to: "build" },
     { from: "data", to: "build" },

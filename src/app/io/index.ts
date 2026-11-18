@@ -19,7 +19,7 @@ export function fileAdapter(): FileAdapter {
 }
 
 export type { FailedFile, FileAdapter, FileKind, OpenedBatch, OpenedFile, SaveTarget } from "./FileAdapter";
-export { APP_DATA, IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
+export { APP_DATA, CSV_FILE, IMAGE_FILE, PROJECT_FILE, SUMMARY_FILE, TEMPLATE_FILE } from "./FileAdapter";
 export {
   DASHBOARD_FILES_LIMIT,
   parseDashboardSources,

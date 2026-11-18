@@ -13,7 +13,8 @@ import { buildDashboard, dashboardTotals, type DashboardEntry, type DashboardRow
 import { isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { inspectExternal, type ExternalChange } from "./core/external";
-import { EQUIPMENT_INTRO_DOC } from "./core/fixtures/equipmentIntro";
+import { exampleDoc } from "./core/example";
+import { scheduleCsv } from "./core/csv";
 import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
@@ -44,11 +45,13 @@ import {
   serializeLibrary,
   serializeTemplate,
   SUMMARY_FILE,
+  CSV_FILE,
   TEMPLATE_FILE,
   toExportFileName,
   toFileName,
   toTemplateFileName,
   upsertTemplate,
+  isTauriRuntime,
   type DashboardSources,
   type OpenedBatch,
   type RecentEntry,
@@ -101,11 +104,14 @@ const button: React.CSSProperties = {
   cursor: "pointer",
 };
 
+/** 성공 알림이 머무는 시간. */
+const NOTE_OK_MS = 6000;
+
 export function App() {
   const adapter = useMemo(() => fileAdapter(), []);
   // 문서는 이력을 통해서만 바뀐다. `setDoc` 을 직접 부르는 곳이 생기면 그 편집만
   // 되돌릴 수 없게 되므로, 상태에는 이력만 두고 `doc` 은 거기서 읽는다.
-  const [history, setHistory] = useState(() => initHistory(EQUIPMENT_INTRO_DOC));
+  const [history, setHistory] = useState(() => initHistory(exampleDoc(todayLocal())));
   const doc = history.present;
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState("예시 프로젝트 (저장 안 됨)");
@@ -121,7 +127,10 @@ export function App() {
   const [external, setExternal] = useState<
     (Extract<ExternalChange, { kind: "conflict" | "broken" }> & { disk: string }) | null
   >(null);
-  const [view, setView] = useState<ViewId>("flow");
+  // 처음 여는 사람에게 가장 쉬운 화면은 "지금 챙길 것"이 문장으로 나오는 오늘 화면이다.
+  const [view, setView] = useState<ViewId>("today");
+  /** 예시를 보고 있을 때만 뜨는 세 걸음 안내. 직접 만들거나 열면 사라진다. */
+  const [showGuide, setShowGuide] = useState(true);
   const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 방금 만든 활동 — 인스펙터가 이름 칸에 포커스를 주고 나면 비운다. */
@@ -191,6 +200,7 @@ export function App() {
       setName(fileName);
       setDirty(false);
       setSelectedId(null);
+      setShowGuide(false);
       setNote({ kind: "ok", text: `${fileName} 을(를) 열었다` });
       void remember(filePath, fileName);
     },
@@ -293,6 +303,25 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dirty, path, doc, doSave, external]);
 
+  // 브라우저에서는 저장하지 않은 문서가 탭을 닫거나 새로고침하면 그대로 사라진다 — 떠나기 전에 묻는다.
+  // 데스크톱은 경로가 생기면 자동 저장이 돌고, 창 닫기는 셸이 다룬다.
+  useEffect(() => {
+    if (!dirty || isTauriRuntime()) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  // 잘 됐다는 알림은 읽을 만큼만 머문다 — 남아 있으면 다음 알림처럼 보인다. 실패는 사용자가 볼 때까지 둔다.
+  useEffect(() => {
+    if (note?.kind !== "ok") return;
+    const timer = setTimeout(() => setNote((n) => (n === note ? null : n)), NOTE_OK_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
+
   // 창으로 돌아올 때마다 디스크를 한 번 본다. 파일 감시자 없이도 "에이전트가 고친 뒤 창을 누르면 보인다"가 된다.
   useEffect(() => {
     const onFocus = () => {
@@ -343,7 +372,7 @@ export function App() {
   };
 
   const reset = () => {
-    setHistory(initHistory(EQUIPMENT_INTRO_DOC));
+    setHistory(initHistory(exampleDoc(todayLocal())));
     diskText.current = null;
     setExternal(null);
     setPath(null);
@@ -351,6 +380,7 @@ export function App() {
     setDirty(false);
     setSelectedId(null);
     setNote(null);
+    setShowGuide(true);
   };
 
   /**
@@ -386,8 +416,13 @@ export function App() {
     setDirty(true);
     setSelectedId(null);
     setShowNewProject(false);
-    setView("flow");
-    setNote({ kind: "ok", text: "새 프로젝트를 만들었습니다. 저장하면 파일 하나로 남습니다." });
+    setShowGuide(false);
+    // 다음 할 일은 미정 항목을 정하는 것 — 그 화면에서 시작한다
+    setView("coverage");
+    setNote({
+      kind: "ok",
+      text: `새 프로젝트를 만들었습니다. 먼저 ${ADOPTION_LABEL.undecided} 항목을 ${ADOPTION_LABEL.adopted} 또는 ${ADOPTION_LABEL.na}(사유)로 정하세요 — 저장하면 파일 하나로 남습니다.`,
+    });
   };
 
   /**
@@ -482,6 +517,24 @@ export function App() {
       setMenu(null);
     } catch (e) {
       setNote({ kind: "bad", text: (e as Error).message });
+    }
+  };
+
+  /** 일정 표 → CSV. 내보내기 메뉴가 숨어 있는 동안 계획을 밖으로 가져가는 길이라 파일 메뉴에 둔다. */
+  const exportCsv = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const saved = await adapter.save(
+        { path: null, suggestedName: toExportFileName(doc.project.name, "일정표", "csv", today) },
+        scheduleCsv(doc, result),
+        CSV_FILE,
+      );
+      if (saved) setNote({ kind: "ok", text: "일정 표를 CSV 로 내보냈습니다 — 엑셀에서 바로 열립니다" });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
     }
   };
 
@@ -739,6 +792,7 @@ export function App() {
                     [
                       ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true)],
                       ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
+                      ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
                       ["예시 열기", "내장 예시 프로젝트", reset],
                     ] as const
                   ).map(([label, hint, run]) => (
@@ -910,8 +964,8 @@ export function App() {
             />
           </label>
           <span>{TERM.finish} {result.projectFinish}</span>
-          <span title={TERM.criticalPathHint}>{TERM.criticalPath} <b style={{ color: T.critical }}>{result.criticalPath.length}</b>건</span>
-          <span>{ADOPTION_LABEL.undecided} <b style={{ color: T.critical }}>{cov.undecided}</b>건</span>
+          <span title={TERM.criticalPathHint}>{TERM.criticalPath} <b>{result.criticalPath.length}</b>건</span>
+          <span>{ADOPTION_LABEL.undecided} <b style={{ color: cov.undecided > 0 ? T.critical : T.ink }}>{cov.undecided}</b>건</span>
           {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
           {baseDiff && (
             <span title={`${TERM.baseline} ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
@@ -1051,6 +1105,36 @@ export function App() {
               title="디스크의 내용을 이 화면의 내용으로 덮어씁니다 (이전 내용은 .bak1 에 남습니다)"
             >
               내 편집으로 덮어쓰기
+            </button>
+          </div>
+        )}
+        {showGuide && path === null && (
+          <div
+            role="note"
+            style={{
+              margin: "0 0 10px",
+              padding: "8px 12px",
+              borderRadius: 6,
+              fontSize: 12.5,
+              background: T.surfaceAlt,
+              border: `1px solid ${T.rule}`,
+              color: T.ink2,
+              display: "flex",
+              gap: 14,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <b style={{ color: T.ink }}>지금 보는 것은 예시입니다.</b>
+            <span>① <b>새 프로젝트</b>에서 템플릿 고르기</span>
+            <span>② <b>점검</b> 탭에서 {ADOPTION_LABEL.undecided} 항목을 {ADOPTION_LABEL.adopted}·{ADOPTION_LABEL.na}(사유)로 정하기</span>
+            <span>③ <b>일정표</b>·<b>오늘</b>에서 날짜와 챙길 것 보기</span>
+            <button
+              onClick={() => setShowGuide(false)}
+              aria-label="안내 닫기"
+              style={{ marginLeft: "auto", border: "none", background: "transparent", color: T.ink3, cursor: "pointer", font: "inherit" }}
+            >
+              닫기
             </button>
           </div>
         )}

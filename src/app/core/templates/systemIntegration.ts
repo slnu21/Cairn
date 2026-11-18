@@ -9,7 +9,7 @@ import type { ProjectTemplate } from "../template";
 export const SI_TEMPLATE: ProjectTemplate = {
   id: "system-integration",
   name: "시스템 구축(SI)",
-  version: 1,
+  version: 2,
   description:
     "요구분석 · 설계 · 개발 · 시험 · 이행/안정화. 단계마다 산출물 승인 게이트가 걸리는 형태.",
   phases: [
@@ -87,6 +87,7 @@ export const SI_TEMPLATE: ProjectTemplate = {
     { from: "as-is", to: "req-def", type: "SS", lag: 5 },
     { from: "req-def", to: "nfr", type: "SS", lag: 5 },
     { from: "kickoff", to: "risk-list", lag: 5 },
+    { from: "risk-list", to: "req-baseline" },
     { from: "req-def", to: "req-baseline" },
     { from: "nfr", to: "req-baseline" },
     { from: "req-baseline", to: "arch" },
@@ -94,6 +95,7 @@ export const SI_TEMPLATE: ProjectTemplate = {
     { from: "arch", to: "ui-design" },
     { from: "arch", to: "if-design" },
     { from: "arch", to: "sec-design" },
+    { from: "sec-design", to: "design-review" },
     { from: "db-design", to: "design-review" },
     { from: "ui-design", to: "design-review" },
     { from: "if-design", to: "design-review" },
@@ -102,6 +104,7 @@ export const SI_TEMPLATE: ProjectTemplate = {
     { from: "design-review", to: "migration-dev" },
     { from: "dev", to: "unit-test", type: "SS", lag: 20 },
     { from: "dev", to: "code-review", type: "SS", lag: 15 },
+    { from: "code-review", to: "sit" },
     { from: "unit-test", to: "test-plan", type: "SS", lag: 0 },
     { from: "unit-test", to: "sit" },
     { from: "test-plan", to: "sit" },

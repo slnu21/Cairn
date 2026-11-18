@@ -9,7 +9,7 @@ import type { ProjectTemplate } from "../template";
 export const NEW_PRODUCT_TEMPLATE: ProjectTemplate = {
   id: "new-product",
   name: "신제품 개발",
-  version: 1,
+  version: 2,
   description:
     "기획 · 선행검토 · 설계 · 시작품 · 검증 · 양산. 금형·부품 조달 리드타임이 설계 일정에 바로 걸리는 형태.",
   phases: [
@@ -73,14 +73,17 @@ export const NEW_PRODUCT_TEMPLATE: ProjectTemplate = {
   ],
   links: [
     { from: "concept", to: "market", type: "SS", lag: 0 },
+    { from: "market", to: "concept-gate" },
     { from: "concept", to: "target-cost" },
     { from: "concept", to: "prd" },
     { from: "prd", to: "concept-gate" },
     { from: "target-cost", to: "concept-gate" },
     { from: "concept-gate", to: "tech-feasibility" },
     { from: "concept-gate", to: "patent" },
+    { from: "patent", to: "design-gate" },
     { from: "concept-gate", to: "regulation" },
     { from: "tech-feasibility", to: "make-buy" },
+    { from: "make-buy", to: "bom" },
     { from: "tech-feasibility", to: "basic-design" },
     { from: "basic-design", to: "detail-design" },
     { from: "detail-design", to: "dfm", type: "SS", lag: 10 },
