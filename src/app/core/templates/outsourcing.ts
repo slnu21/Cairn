@@ -8,7 +8,7 @@ import type { ProjectTemplate } from "../template";
 export const OUTSOURCING_TEMPLATE: ProjectTemplate = {
   id: "outsourcing",
   name: "외주 용역",
-  version: 1,
+  version: 2,
   description:
     "RFP · 업체 선정 · 계약 · 수행/중간보고 · 검수 · 정산. 대금 지급 시점이 게이트에 묶이는 형태.",
   phases: [
@@ -92,6 +92,7 @@ export const OUTSOURCING_TEMPLATE: ProjectTemplate = {
     { from: "budget-plan", to: "rfp" },
     { from: "rfp", to: "briefing" },
     { from: "briefing", to: "qna" },
+    { from: "qna", to: "proposal" },
     { from: "rfp", to: "proposal" },
     { from: "proposal", to: "evaluation" },
     { from: "evaluation", to: "selection" },
@@ -104,6 +105,7 @@ export const OUTSOURCING_TEMPLATE: ProjectTemplate = {
     { from: "execution", to: "weekly", type: "SS", lag: 5 },
     { from: "execution", to: "interim-report", type: "SS", lag: 25 },
     { from: "interim-report", to: "interim-payment" },
+    { from: "interim-payment", to: "payment" },
     { from: "execution", to: "change-control", type: "SS", lag: 10 },
     { from: "execution", to: "deliverable" },
     { from: "deliverable", to: "review" },

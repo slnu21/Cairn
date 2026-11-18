@@ -24,7 +24,9 @@ test.beforeEach(async ({ page }) => {
     delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
   });
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: /흐름/ })).toBeVisible();
+  // 처음 화면은 오늘 탭이다(아래 "처음 연 사람" 시험). 나머지 시험은 흐름도에서 시작한다.
+  await expect(page.getByRole("tab", { name: /^오늘[A-Z]/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /^흐름도[A-Z]/ }).click();
 });
 
 /**
@@ -309,7 +311,10 @@ test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 �
 
   await select(page, "견적 요청·접수");
   const start = page.getByLabel("착수 실적");
-  await start.fill("2026-09-14"); // 계획(9/7)보다 한 주 늦게, 오늘(9/18)보다는 앞에 시작
+  // 예시는 오늘 기준으로 밀려 있고, 진행 중 활동에는 계획 착수일이 실적으로 적혀 있다 — 그보다 한 주 늦게
+  const planned = await start.inputValue();
+  const late = new Date(Date.parse(`${planned}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  await start.fill(late);
   await expect(page.locator("aside").getByText("진행 중 — 착수는 이 날짜로 계산")).toBeVisible();
   const after = (await finish.innerText()).slice(-10);
   expect(after > before, `${before} → ${after}`).toBe(true);
@@ -323,7 +328,7 @@ test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 �
   // 표에 실적 열이 생긴다
   await tab(page, "표").click();
   await expect(page.getByRole("columnheader", { name: "착수 실적" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "견적 요청·접수" }).first()).toContainText("2026-09-14");
+  await expect(page.getByRole("row").filter({ hasText: "견적 요청·접수" }).first()).toContainText(late);
 });
 
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
@@ -562,7 +567,7 @@ test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) =>
   await openExport(page);
   await expect(menu).toBeVisible();
 
-  await page.locator("header").click({ position: { x: 8, y: 8 } });
+  await page.locator("header").first().click({ position: { x: 8, y: 8 } });
   await expect(menu).toHaveCount(0);
 });
 
@@ -752,4 +757,49 @@ test("바깥에서 바뀐 파일 — 편집이 없으면 다시 읽고, 있으�
       }
     })
     .toBe("MINE-3");
+});
+
+/**
+ * 처음 연 사람. 예시는 오늘 기준으로 밀려 있어 "지연"이 줄줄이 붙지 않고, 세 걸음 안내가 보이며,
+ * 새 프로젝트를 만들면 다음 할 일(미정 정하기)이 있는 점검 탭에서 시작한다.
+ */
+test("처음 연 사람 — 예시는 지연 없이, 안내가 보이고, 새 프로젝트는 점검에서 시작한다", async ({ page }) => {
+  await page.goto("/");
+  await expect(tab(page, "오늘")).toHaveAttribute("aria-selected", "true");
+  const guide = page.getByRole("note");
+  await expect(guide).toContainText("지금 보는 것은 예시입니다");
+  await expect(page.getByText(/착수 기한을 넘겼다/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "새 프로젝트" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByPlaceholder("예: B라인 검사기 도입").fill("D라인 검사기");
+  await dialog.getByRole("button", { name: "만들기" }).click();
+  await expect(tab(page, "점검")).toHaveAttribute("aria-selected", "true");
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByText(/먼저 미정 항목을/)).toBeVisible();
+});
+
+test("저장 안 한 편집이 있으면 떠나기 전에 묻는다", async ({ page }) => {
+  await page.getByRole("button", { name: "+ 활동" }).click();
+  const asked = page.waitForEvent("dialog");
+  void page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+});
+
+test("일정 표를 CSV 로 내보낸다 — 엑셀용 BOM, 표와 같은 행 수", async ({ page }) => {
+  await page.getByRole("button", { name: /파일/ }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: /엑셀용 표/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/-일정표-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csv = await readFile((await download.path())!, "utf8");
+  expect(csv.charCodeAt(0)).toBe(0xfeff);
+  const lines = csv.slice(1).trimEnd().split(/\r\n/);
+  expect(lines[0]).toMatch(/^단계,활동,결정,/);
+  await tab(page, "표").click();
+  await expect(page.locator("table tbody tr").first()).toBeVisible();
+  expect(lines.length - 1).toBe(await page.locator("table").first().locator("tbody tr").count());
 });

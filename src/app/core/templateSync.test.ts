@@ -17,7 +17,8 @@ import {
 } from "./templateSync";
 
 const doc = EQUIPMENT_INTRO_DOC;
-const v2 = EQUIPMENT_INTRO_TEMPLATE;
+/** 픽스처가 가리키는 판 그대로의 표준 — 내장 템플릿 판이 올라가도 "같은 판" 시험이 흔들리지 않게. */
+const v2: ProjectTemplate = { ...EQUIPMENT_INTRO_TEMPLATE, version: doc.project.templateRef!.version };
 
 /** v3: 항목 하나 추가(필수, 조건·산출물 포함) · 하나 삭제 · 하나 변경(권장 → 필수, 요령). */
 const v3: ProjectTemplate = {

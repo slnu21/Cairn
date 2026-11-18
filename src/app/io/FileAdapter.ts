@@ -53,6 +53,8 @@ export const TEMPLATE_FILE: FileKind = {
 };
 /** 내보내기 — 요약 한 장. 앱이 없어도 열리는 완결형 문서다. */
 export const SUMMARY_FILE: FileKind = { name: "요약 HTML", extension: "html", mime: "text/html" };
+/** 내보내기 — 일정 표. 엑셀에서 바로 열린다(BOM 은 `core/csv` 가 붙인다). */
+export const CSV_FILE: FileKind = { name: "CSV (엑셀)", extension: "csv", mime: "text/csv" };
 /** 내보내기 — 흐름 지도 그림. */
 export const IMAGE_FILE: FileKind = { name: "PNG 이미지", extension: "png", mime: "image/png" };
 

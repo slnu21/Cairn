@@ -15,6 +15,24 @@ import { BUILT_IN_TEMPLATES, EQUIPMENT_INTRO_TEMPLATE, findBuiltInTemplate } fro
 const OPTIONS = { name: "테스트 프로젝트", start: "2026-09-07" };
 
 describe("내장 템플릿은 전부 성해야 한다", () => {
+  /**
+   * 후행이 없는 활동은 프로젝트 끝에서 여유가 수십·수백 일로 잡힌다 — "보안 설계 여유 108일"을
+   * 처음 보는 사람은 넉 달 미뤄도 된다고 읽는다. 끝에 걸리는 것이 맞는 활동(마지막 게이트·사후
+   * 활동)과 진행 내내 도는 점검만 남긴다.
+   */
+  const OPEN_ENDS: Record<string, string[]> = {
+    "equipment-intro": ["stabilize"],
+    "system-integration": ["stabilize", "ops-handover"],
+    "new-product": ["mp-gate"],
+    outsourcing: ["weekly", "change-control", "payment", "lessons"],
+    poc: ["decision"],
+  };
+  it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s — 후행 없는 활동은 의도한 것만", (_name, template) => {
+    const hasNext = new Set(template.links.map((l) => l.from));
+    const open = template.items.filter((i) => !hasNext.has(i.id)).map((i) => i.id);
+    expect(open.sort()).toEqual([...(OPEN_ENDS[template.id] ?? [])].sort());
+  });
+
   it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s", (_name, template) => {
     const phaseIds = new Set(template.phases.map((p) => p.id));
     const itemIds = new Set<string>();
@@ -66,7 +84,7 @@ describe("instantiateProject", () => {
 
   it("템플릿 항목을 문서에 함께 담는다", () => {
     expect(doc.template).toHaveLength(EQUIPMENT_INTRO_TEMPLATE.items.length);
-    expect(doc.project.templateRef).toEqual({ id: "equipment-intro", version: 2 });
+    expect(doc.project.templateRef).toEqual({ id: "equipment-intro", version: EQUIPMENT_INTRO_TEMPLATE.version });
   });
 
   it("필수는 채택으로, 권장·조건부는 미결정으로 시작한다", () => {

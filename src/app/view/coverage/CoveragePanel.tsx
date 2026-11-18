@@ -392,7 +392,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
                             <input
                               autoFocus
                               value={asking.reason}
-                              placeholder="왜 해당없음인가 — 예: 국내 업체 조달, 통관 없음"
+                              placeholder="왜 해당없음인가 — 예: 이번 범위 밖, 다른 부서가 수행"
                               aria-label="해당없음 사유"
                               onChange={(e) => setAsking({ ...asking, reason: e.target.value })}
                               onKeyDown={(e) => {
