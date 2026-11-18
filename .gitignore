@@ -34,3 +34,6 @@ playwright-report/
 
 # === cli ===
 src/dist-cli/
+
+# === 웹판 빌드 ===
+src/web-dist/
