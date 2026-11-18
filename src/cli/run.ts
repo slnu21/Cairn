@@ -251,6 +251,15 @@ export function templatesMarkdown(templates: readonly ProjectTemplate[]): string
         `| \`${i.id}\` | ${i.phaseId} | ${i.name} | ${REQUIREMENT_LABEL[i.requirement]} \`${i.requirement}\` | ${i.duration} | ${i.basis === "calendardays" ? "달력일 `calendardays`" : ""} | ${(i.gate ?? []).join("<br>")} | ${i.condition ?? ""} |`,
       );
     }
+    // 표준이 들고 다니는 지식 — 에이전트가 초안을 쓸 때 "왜 챙기는지"를 근거로 쓴다
+    const known = t.items.filter((i) => i.guidance || i.deliverables?.length);
+    if (known.length > 0) {
+      out.push("", "**요령·산출물 guidance · deliverables**", "");
+      for (const i of known) {
+        const made = i.deliverables?.length ? ` _산출물: ${i.deliverables.join(" · ")}_` : "";
+        out.push(`- \`${i.id}\` **${i.name}** — ${i.guidance ?? ""}${made}`);
+      }
+    }
     if (t.links.length > 0) {
       out.push("", "**연결 links** (기본 FS, lag 0)", "");
       out.push(t.links.map((l) => `\`${l.from}\`→\`${l.to}\`${l.type && l.type !== "FS" ? `(${l.type})` : ""}${l.lag ? `+${l.lag}` : ""}`).join(" · "));

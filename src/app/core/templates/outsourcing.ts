@@ -1,11 +1,14 @@
 import type { ProjectTemplate } from "../template";
+import { OUTSOURCING_KNOWLEDGE } from "./outsourcing.knowledge";
+import { withKnowledge } from "./knowledge";
 
 /**
  * 외주 용역 — 대금 지급 시점이 게이트에 묶이는 형태.
  *
  * 이 템플릿의 요지: **검수 기준을 계약 전에 적는다.** 계약 후에 적으면 그건 협상이지 기준이 아니다.
  */
-export const OUTSOURCING_TEMPLATE: ProjectTemplate = {
+/** 뼈대(항목·소요·연결). 조건·요령·산출물은 `outsourcing.knowledge.ts` 가 붙인다. */
+const SKELETON: ProjectTemplate = {
   id: "outsourcing",
   name: "외주 용역",
   version: 2,
@@ -115,3 +118,5 @@ export const OUTSOURCING_TEMPLATE: ProjectTemplate = {
     { from: "acceptance", to: "lessons" },
   ],
 };
+
+export const OUTSOURCING_TEMPLATE: ProjectTemplate = withKnowledge(SKELETON, OUTSOURCING_KNOWLEDGE);

@@ -1,4 +1,6 @@
 import type { ProjectTemplate } from "../template";
+import { POC_KNOWLEDGE } from "./poc.knowledge";
+import { withKnowledge } from "./knowledge";
 
 /**
  * 기술 검증(PoC) — 짧고, 끝이 분명해야 하는 형태.
@@ -6,7 +8,8 @@ import type { ProjectTemplate } from "../template";
  * 이 템플릿의 요지: **성공 기준을 먼저 못 박는다.** 기준 없이 시작한 PoC 는
  * "해 보니 되더라"로 끝나고, 그건 확산 판단에 아무 쓸모가 없다.
  */
-export const POC_TEMPLATE: ProjectTemplate = {
+/** 뼈대(항목·소요·연결). 조건·요령·산출물은 `poc.knowledge.ts` 가 붙인다. */
+const SKELETON: ProjectTemplate = {
   id: "poc",
   name: "기술 검증(PoC)",
   version: 2,
@@ -85,3 +88,5 @@ export const POC_TEMPLATE: ProjectTemplate = {
     { from: "report", to: "decision" },
   ],
 };
+
+export const POC_TEMPLATE: ProjectTemplate = withKnowledge(SKELETON, POC_KNOWLEDGE);
