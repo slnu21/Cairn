@@ -78,6 +78,22 @@ export function FlowMap(props: FlowMapProps) {
   const [wire, setWire] = useState<{ from: string; x: number; y: number; target: string | null } | null>(null);
   /** 잇기 모드에서 다음 연결이 출발할 활동. */
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  /** 스크롤 상자의 보이는 크기 — 축소해도 띠가 빈 곳 없이 끝까지 가게 그림을 그만큼 늘린다. */
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
+  /** 배경 끌기(손으로 밀기). 다시 그리지 않으려고 ref 에 둔다. */
+  const pan = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setViewSize((v) => (v.w === el.clientWidth && v.h === el.clientHeight ? v : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   /** 휠 확대 뒤 맞출 스크롤 — 다시 그린 다음에 적용해야 새 폭이 있다. */
   const pendingScroll = useRef<number | null>(null);
   const zoomRef = useRef({ pxPerDay, onZoom });
@@ -282,8 +298,13 @@ export function FlowMap(props: FlowMapProps) {
 
   const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
   const activityById = new Map(doc.activities.map((a) => [a.id, a]));
-  const svgWidth = scale.width + 40;
-  const svgHeight = layout.height + 16;
+  // 그림은 적어도 보이는 칸만큼 — 남는 가로는 띠를 늘리고, 남는 세로는 마지막 단계 띠가 채운다
+  const svgWidth = Math.max(scale.width + 40, viewSize.w - GUTTER_WIDTH);
+  const svgHeight = Math.max(layout.height + 16, viewSize.h);
+  const bottom = svgHeight;
+  const bands = layout.bands.map((b, i) =>
+    i === layout.bands.length - 1 ? { ...b, h: b.h + Math.max(0, svgHeight - (b.y + b.h)) } : b,
+  );
   const todayX = scale.x(today);
 
   const nodeOpacity = (id: string) => (related && !related.has(id) ? 0.62 : 1);
@@ -400,7 +421,7 @@ export function FlowMap(props: FlowMapProps) {
           >
             게이트
           </div>
-          {layout.bands.map((band) => {
+          {bands.map((band) => {
             const phase = doc.phases.find((p) => p.id === band.phaseId)!;
             const inPhase = doc.activities.filter(
               (a) => a.phaseId === phase.id && a.adoption === "adopted",
@@ -453,17 +474,57 @@ export function FlowMap(props: FlowMapProps) {
           height={svgHeight}
           role="img"
           aria-label={FLOW_MAP_LABEL}
-          style={{ display: "block", font: FONT, cursor: connectMode ? "crosshair" : undefined }}
+          style={{ display: "block", font: FONT, cursor: panning ? "grabbing" : connectMode ? "crosshair" : "grab", touchAction: "none" }}
+          onPointerDown={(e) => {
+            // 배경을 잡으면 화면을 민다(왼쪽·가운데 단추). 활동·⊕·게이트 위에서는 각자의 일을 한다
+            if ((e.button !== 0 && e.button !== 1) || wire) return;
+            if ((e.target as Element).closest('[role="button"], [data-gate]')) return;
+            const el = scrollRef.current;
+            if (!el) return;
+            if (e.button === 1) e.preventDefault(); // 가운데 단추의 자동 스크롤을 막는다
+            try {
+              (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            } catch {
+              /* 캡처는 편의 */
+            }
+            pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+          }}
           onPointerMove={(e) => {
+            const p0 = pan.current;
+            if (p0 && p0.id === e.pointerId) {
+              const dx = e.clientX - p0.x;
+              const dy = e.clientY - p0.y;
+              if (!p0.moved && Math.hypot(dx, dy) < 4) return;
+              if (!p0.moved) {
+                p0.moved = true;
+                setPanning(true);
+              }
+              const el = scrollRef.current!;
+              el.scrollLeft = p0.left - dx;
+              el.scrollTop = p0.top - dy;
+              return;
+            }
             if (!wire) return;
             const p = svgPoint(e);
             setWire({ ...wire, ...p, target: targetAt(e) });
           }}
           onPointerUp={(e) => {
+            const p0 = pan.current;
+            if (p0 && p0.id === e.pointerId) {
+              pan.current = null;
+              setPanning(false);
+              // 끌지 않고 배경만 눌렀으면 선택을 푼다 — 예전 빈 곳 클릭과 같다
+              if (!p0.moved && !connectMode) onSelect(null);
+              return;
+            }
             if (!wire) return;
             const target = targetAt(e);
             if (target && target !== wire.from) link(wire.from, target);
             setWire(null);
+          }}
+          onPointerCancel={() => {
+            pan.current = null;
+            setPanning(false);
           }}
         >
           <defs>
@@ -496,16 +557,16 @@ export function FlowMap(props: FlowMapProps) {
           {monthTicks(scale).map((tick, i) => (
             <g key={tick.date}>
               {i % 2 === 0 && (
-                <rect x={tick.x} y={HEADER_HEIGHT} width={scale.pxPerDay * 31} height={layout.height} fill="#FBFCFD" />
+                <rect x={tick.x} y={HEADER_HEIGHT} width={scale.pxPerDay * 31} height={bottom} fill="#FBFCFD" />
               )}
-              <line x1={tick.x} y1={HEADER_HEIGHT - 12} x2={tick.x} y2={layout.height} stroke="#E0E6EB" />
+              <line x1={tick.x} y1={HEADER_HEIGHT - 12} x2={tick.x} y2={bottom} stroke="#E0E6EB" />
               <text x={tick.x + 8} y={24} fontSize={12} fontWeight={600} fill={T.ink2}>
                 {tick.label}
               </text>
             </g>
           ))}
           {weekTicks(scale).map((x) => (
-            <line key={x} x1={x} y1={HEADER_HEIGHT + GATE_LANE} x2={x} y2={layout.height} stroke="#F1F4F7" />
+            <line key={x} x1={x} y1={HEADER_HEIGHT + GATE_LANE} x2={x} y2={bottom} stroke="#F1F4F7" />
           ))}
 
           {/* 게이트 레인 — 다이아몬드에서 아래로 안내선이 내려가 어느 활동을 가로지르는지 보인다 */}
@@ -515,7 +576,7 @@ export function FlowMap(props: FlowMapProps) {
             const color = gate.passable ? T.ok : T.critical;
             const name = activityById.get(gate.activityId)?.name ?? gate.activityId;
             return (
-              <g key={gate.activityId} style={{ cursor: "pointer" }} onClick={() => onSelect(gate.activityId)}>
+              <g key={gate.activityId} data-gate style={{ cursor: "pointer" }} onClick={() => onSelect(gate.activityId)}>
                 <title>
                   {name} 게이트 · {gate.passable ? "조건 충족" : `조건 ${gate.met}/${gate.total}`}
                 </title>
@@ -523,7 +584,7 @@ export function FlowMap(props: FlowMapProps) {
                   x1={x}
                   y1={HEADER_HEIGHT + 30}
                   x2={x}
-                  y2={layout.height}
+                  y2={bottom}
                   stroke={color}
                   strokeWidth={1}
                   strokeDasharray="2 5"
@@ -549,13 +610,13 @@ export function FlowMap(props: FlowMapProps) {
             );
           })}
 
-          {/* 단계 띠 */}
-          {layout.bands.map((band) => (
+          {/* 단계 띠 — 그림 끝까지 */}
+          {bands.map((band) => (
             <g key={band.phaseId}>
               <rect
                 x={0}
                 y={band.y}
-                width={scale.width}
+                width={svgWidth}
                 height={band.h}
                 fill={phaseColor.get(band.phaseId)}
                 opacity={0.06}
@@ -563,7 +624,7 @@ export function FlowMap(props: FlowMapProps) {
               <line
                 x1={0}
                 y1={band.y + band.h}
-                x2={scale.width}
+                x2={svgWidth}
                 y2={band.y + band.h}
                 stroke={T.ruleSoft}
               />
@@ -572,7 +633,7 @@ export function FlowMap(props: FlowMapProps) {
           <line
             x1={0}
             y1={HEADER_HEIGHT + GATE_LANE}
-            x2={scale.width}
+            x2={svgWidth}
             y2={HEADER_HEIGHT + GATE_LANE}
             stroke={T.rule}
           />
@@ -693,7 +754,7 @@ export function FlowMap(props: FlowMapProps) {
             x1={todayX}
             y1={HEADER_HEIGHT - 18}
             x2={todayX}
-            y2={layout.height}
+            y2={bottom}
             stroke={T.critical}
             strokeWidth={1.4}
             strokeDasharray="5 4"
