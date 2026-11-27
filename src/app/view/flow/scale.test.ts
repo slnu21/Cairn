@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createScale, monthTicks, padDomain, weekTicks, ZOOM_LEVELS } from "./scale";
+import { anchorScroll, createScale, MAX_PX_PER_DAY, MIN_PX_PER_DAY, monthTicks, padDomain, presetFor, weekTicks, wheelZoom, ZOOM_LEVELS } from "./scale";
 
 describe("createScale", () => {
   const scale = createScale("2026-07-01", "2026-07-31", 10);
@@ -71,5 +71,37 @@ describe("ZOOM_LEVELS", () => {
     const px = ZOOM_LEVELS.map((z) => z.pxPerDay);
     expect(px).toEqual([...px].sort((a, b) => a - b));
     expect(ZOOM_LEVELS.map((z) => z.id)).toEqual(["month", "week", "day"]);
+  });
+});
+
+describe("휠 확대", () => {
+  it("위로 굴리면 커지고 아래로 굴리면 작아진다", () => {
+    expect(wheelZoom(8, -100)).toBeGreaterThan(8);
+    expect(wheelZoom(8, 100)).toBeLessThan(8);
+  });
+
+  it("같은 만큼 올렸다 내리면 거의 제자리다", () => {
+    expect(wheelZoom(wheelZoom(8, -100), 100)).toBeCloseTo(8, 1);
+  });
+
+  it("한계 밖으로 나가지 않는다", () => {
+    expect(wheelZoom(MAX_PX_PER_DAY, -10_000)).toBe(MAX_PX_PER_DAY);
+    expect(wheelZoom(MIN_PX_PER_DAY, 10_000)).toBe(MIN_PX_PER_DAY);
+  });
+
+  it("포인터 아래 날짜가 제자리에 머문다", () => {
+    // 거터 136, 스크롤 400, 포인터 300 → 그림 x 564 = 70.5일(배율 8). 배율 16이면 그 날은 x 1128.
+    const next = anchorScroll(400, 300, 136, 8, 16);
+    expect(next + 300 - 136).toBe(1128);
+  });
+
+  it("포인터가 거터 위면 그림 왼쪽 끝이 기준이다", () => {
+    expect(anchorScroll(0, 10, 136, 16, 2)).toBe(0);
+    expect(anchorScroll(160, 10, 136, 16, 8)).toBe(80);
+  });
+
+  it("미리 정한 단계와 같을 때만 그 단계로 본다", () => {
+    expect(presetFor(8)?.id).toBe("week");
+    expect(presetFor(9.3)).toBeUndefined();
   });
 });

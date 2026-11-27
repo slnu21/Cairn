@@ -68,10 +68,10 @@ const pill = (state: Adoption): React.CSSProperties => ({
   fontSize: 11,
   border: "1px solid",
   ...(state === "adopted"
-    ? { color: T.ok, borderColor: "#BEDCC9", background: "#F1F8F4" }
+    ? { color: T.ok, borderColor: T.okLine, background: T.okBg }
     : state === "na"
       ? { color: T.ink3, borderColor: T.rule, background: T.surfaceAlt }
-      : { color: T.critical, borderColor: "#E8C9C4", background: "#FCF3F1", fontWeight: 600 }),
+      : { color: T.critical, borderColor: T.criticalLine, background: T.criticalBg, fontWeight: 600 }),
 });
 
 const REQUIREMENTS = Object.entries(REQUIREMENT_LABEL) as [TemplateRequirement, string][];
@@ -98,19 +98,34 @@ const phasePick: React.CSSProperties = {
   maxWidth: 112,
 };
 
+/** 결정 버튼 — 켜지면 그 결정의 역할 색(적용 초록 · 해당없음 호박 · 미정 빨강). */
+const ADOPTION_COLOR: Record<Adoption, string> = { adopted: T.ok, na: T.warn, undecided: T.critical };
+const decisionChoice = (value: Adoption, active: boolean): React.CSSProperties => ({
+  font: "inherit",
+  border: `1px solid ${active ? ADOPTION_COLOR[value] : T.rule}`,
+  background: active ? ADOPTION_COLOR[value] : T.surface,
+  color: active ? T.onStrong : T.ink2,
+  padding: "2px 9px",
+  fontSize: 11.5,
+  fontWeight: active ? 600 : 400,
+  cursor: "pointer",
+});
+
 const choice = (active: boolean): React.CSSProperties => ({
-  border: `1px solid ${active ? "#2B5FA8" : T.rule}`,
-  background: active ? "#2B5FA8" : T.surface,
+  font: "inherit",
+  fontSize: 11.5,
+  border: `1px solid ${active ? T.act : T.rule}`,
+  background: active ? T.act : T.surface,
   color: active ? "#fff" : T.ink2,
   padding: "2px 8px",
-  fontSize: 11.5,
-  font: "inherit",
   fontWeight: active ? 600 : 400,
   cursor: "pointer",
 });
 
 export function CoveragePanel({ doc, template, coverage, onChange, onSelect, templates = [] }: CoveragePanelProps) {
-  const [asking, setAsking] = useState<{ templateItemId: string; reason: string } | null>(null);
+  const [asking, setAsking] = useState<{ templateItemId: string; reason: string; where: "card" | "table" } | null>(null);
+  /** 단계별 펼침. 정하지 않았으면 미정이 있는 단계만 펼친다 — 결정된 24개가 결정할 3개를 묻지 않게. */
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<{ phaseId: string; name: string } | null>(null);
@@ -154,14 +169,116 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
     // 편집 중에는 빈 단계도 보여야 한다 — 첫 항목을 놓을 자리가 없으면 넣을 수 없다
     .filter((g) => editing || g.rows.length > 0);
 
+  const isOpen = (phaseId: string, rows: CoverageResult["rows"]) =>
+    editing || (expanded[phaseId] ?? rows.some((r) => r.state === "undecided"));
+
   return (
     <div style={{ overflow: "auto", height: "100%", padding: 20, background: T.paper }}>
-      <p style={{ color: T.ink2, fontSize: 12.5, maxWidth: 800, margin: "0 0 14px" }}>
-        템플릿이 정의한 {TERM.templateItem}은 <b style={{ color: T.ink }}>{ADOPTION_LABEL.adopted}</b> 또는{" "}
-        <b style={{ color: T.ink }}>{ADOPTION_LABEL.na}(사유 필수)</b> 중 하나로 반드시 결정해야 합니다.
-        결정하지 않은 항목은 조용히 사라지지 않고 <b style={{ color: T.critical }}>{ADOPTION_LABEL.undecided}</b>으로
-        남아 계속 눈에 띕니다.
-      </p>
+      {/* ── 결정할 것 먼저 (2026-11-27 검토안 9번) ── */}
+      {(() => {
+        const todo = coverage.rows.filter((r) => r.state === "undecided");
+        const pct = (n: number) => `${coverage.total ? (n / coverage.total) * 100 : 0}%`;
+        const clear = todo.length === 0;
+        return (
+          <section
+            aria-label="결정할 것"
+            style={{ marginBottom: 16, borderRadius: 8, overflow: "hidden", border: `1px solid ${clear ? T.okLine : T.criticalLine}`, background: T.surface }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 16px", background: clear ? T.okBg : T.criticalBg }}>
+              <b style={{ fontSize: 19, color: clear ? T.ok : T.critical, letterSpacing: "-0.02em" }}>
+                {clear ? "✓ 모두 결정됨" : `결정할 것 ${todo.length}`}
+              </b>
+              <span
+                title={`${ADOPTION_LABEL.adopted} ${coverage.adopted} · ${ADOPTION_LABEL.na} ${coverage.na} · ${ADOPTION_LABEL.undecided} ${coverage.undecided}`}
+                style={{ display: "flex", height: 8, width: 200, maxWidth: "100%", borderRadius: 999, overflow: "hidden", background: T.ruleSoft }}
+              >
+                <i style={{ width: pct(coverage.adopted), background: T.ok }} />
+                <i style={{ width: pct(coverage.na), background: T.warn }} />
+                <i style={{ width: pct(coverage.undecided), background: T.critical }} />
+              </span>
+              <span style={{ fontSize: 12, color: T.ink2 }}>
+                {TERM.templateItem}은 {ADOPTION_LABEL.adopted} 또는 {ADOPTION_LABEL.na}(사유 필수)로 정합니다 — 정하지 않으면 {ADOPTION_LABEL.undecided}으로 남아 계속 보입니다.
+              </span>
+            </div>
+            {todo.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
+                {todo.map((row) => {
+                  const item = templateById.get(row.templateItemId);
+                  const phase = doc.phases.find((p) => p.id === row.phaseId);
+                  const asked = asking?.templateItemId === row.templateItemId && asking.where === "card";
+                  return (
+                    <div
+                      key={row.templateItemId}
+                      style={{ border: `1px solid ${T.criticalLine}`, borderLeft: `4px solid ${T.critical}`, borderRadius: 6, padding: "9px 12px", display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: "4px 12px", alignItems: "center", background: T.surface }}
+                    >
+                      <span style={{ fontWeight: 700, display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ display: "inline-flex", gap: 5, alignItems: "center", fontWeight: 400, fontSize: 11.5, borderRadius: 999, padding: "1px 8px", background: `color-mix(in srgb, ${phase?.color ?? T.ink3} 15%, ${T.surface})` }}>
+                          <i style={{ width: 8, height: 8, borderRadius: 2, background: phase?.color ?? T.ink3 }} />
+                          {phase?.name}
+                        </span>
+                        {row.activityId ? (
+                          <button onClick={() => onSelect(row.activityId!)} style={{ font: "inherit", fontWeight: 700, border: 0, background: "none", padding: 0, cursor: "pointer", color: T.ink }} title="흐름도에서 보기">
+                            {row.name}
+                          </button>
+                        ) : (
+                          row.name
+                        )}
+                        <span style={{ fontWeight: 400, fontSize: 11.5, color: T.ink3 }}>{REQUIREMENT_LABEL[row.requirement]}</span>
+                      </span>
+                      <span style={{ gridRow: "1 / 3", gridColumn: 2, display: "flex", gap: 6 }}>
+                        <button
+                          onClick={() => decide(row, "adopted")}
+                          style={{ ...decisionChoice("adopted", true), borderRadius: 6, padding: "4px 12px" }}
+                          aria-label={`${row.name} ${ADOPTION_LABEL.adopted}`}
+                        >
+                          {ADOPTION_LABEL.adopted}
+                        </button>
+                        <button
+                          onClick={() => setAsking({ templateItemId: row.templateItemId, reason: row.naReason ?? "", where: "card" })}
+                          style={{ ...decisionChoice("na", false), borderColor: T.warnLine, color: T.warn, background: T.warnBg, borderRadius: 6, padding: "4px 12px", fontWeight: 600 }}
+                          aria-label={`${row.name} ${ADOPTION_LABEL.na}`}
+                        >
+                          {ADOPTION_LABEL.na}…
+                        </button>
+                      </span>
+                      <span style={{ fontSize: 12, color: T.ink2 }}>
+                        {[item?.condition ? `조건: ${item.condition}` : "", item?.guidance ?? ""].filter(Boolean).join(" · ") || (row.instantiated ? "" : "프로젝트에 없음 — 적용하면 활동이 생깁니다")}
+                      </span>
+                      {asked && asking && (
+                        <span style={{ gridColumn: "1 / 3", display: "flex", gap: 6, padding: 8, marginTop: 4, background: T.warnBg, borderRadius: 6, flexWrap: "wrap" }}>
+                          <input
+                            autoFocus
+                            value={asking.reason}
+                            placeholder="왜 해당없음인가 (필수) — 예: 이번 범위 밖, 다른 부서가 수행"
+                            aria-label="해당없음 사유"
+                            onChange={(e) => setAsking({ ...asking, reason: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === "Enter" && asking.reason.trim()) decide(row, "na", asking.reason);
+                              if (e.key === "Escape") setAsking(null);
+                            }}
+                            style={{ flex: 1, minWidth: 180, border: `1px solid ${T.warnLine}`, borderRadius: 5, padding: "4px 8px", font: "inherit", fontSize: 12.5, background: T.surface, color: T.ink }}
+                          />
+                          <button
+                            disabled={!asking.reason.trim()}
+                            onClick={() => decide(row, "na", asking.reason)}
+                            style={{ ...decisionChoice("na", Boolean(asking.reason.trim())), borderRadius: 5, opacity: asking.reason.trim() ? 1 : 0.5 }}
+                          >
+                            {ADOPTION_LABEL.na} 확정
+                          </button>
+                          <button onClick={() => setAsking(null)} style={{ ...choice(false), borderRadius: 5 }}>
+                            취소
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {error && (
         <div
@@ -170,8 +287,8 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
             padding: "8px 12px",
             borderRadius: 6,
             fontSize: 12.5,
-            background: "#FCF3F1",
-            border: "1px solid #E8C9C4",
+            background: T.criticalBg,
+            border: `1px solid ${T.criticalLine}`,
             color: T.critical,
           }}
         >
@@ -183,20 +300,8 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
 
       <div style={{ background: T.surface, border: `1px solid ${T.rule}`, borderRadius: 7, marginBottom: 18 }}>
         <div style={{ display: "flex", gap: 26, padding: "13px 16px", borderBottom: `1px solid ${T.ruleSoft}`, alignItems: "baseline" }}>
-          <span>
-            <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.adopted}</b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.adopted}</span>
-          </span>
-          <span>
-            <b style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{coverage.na}</b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.na}</span>
-          </span>
-          <span>
-            <b style={{ fontSize: 19, letterSpacing: "-0.02em", color: coverage.undecided > 0 ? T.critical : T.ink }}>
-              {coverage.undecided}
-            </b>
-            <span style={{ color: T.ink2, fontSize: 12, marginLeft: 6 }}>{ADOPTION_LABEL.undecided}</span>
-          </span>
+          {/* 적용·해당없음·미정 수는 위 "결정할 것" 띠에 있다 — 두 번 세우지 않는다 */}
+          <b style={{ fontSize: 13 }}>전체 {TERM.templateItem}</b>
           <span style={{ marginLeft: "auto", color: T.ink3, fontSize: 11.5 }}>
             {doc.project.templateRef
               ? `템플릿 ${templates.find((t) => t.id === doc.project.templateRef!.id)?.name ?? doc.project.templateRef.id} v${doc.project.templateRef.version} · `
@@ -240,13 +345,30 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
             {byPhase.map(({ phase, rows }) => (
               <Fragment key={phase.id}>
                 <tr>
-                  <td colSpan={editing ? 5 : 4} style={{ ...cell, background: T.surfaceAlt, fontWeight: 600, fontSize: 12, padding: "6px 12px" }}>
-                    <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: phase.color, marginRight: 7 }} />
-                    {phase.name}
+                  <td colSpan={editing ? 5 : 4} style={{ ...cell, background: `color-mix(in srgb, ${phase.color} 7%, ${T.surfaceAlt})`, fontWeight: 600, fontSize: 12, padding: 0, borderLeft: `4px solid ${phase.color}` }}>
+                    <button
+                      onClick={() => setExpanded((x) => ({ ...x, [phase.id]: !isOpen(phase.id, rows) }))}
+                      aria-expanded={isOpen(phase.id, rows)}
+                      disabled={editing}
+                      style={{ font: "inherit", fontWeight: 600, width: "100%", display: "flex", alignItems: "center", gap: 8, border: 0, background: "none", padding: "7px 12px", cursor: editing ? "default" : "pointer", color: T.ink, textAlign: "left" }}
+                    >
+                      <span aria-hidden style={{ color: T.ink3, display: "inline-block", width: 10, transform: isOpen(phase.id, rows) ? "rotate(90deg)" : undefined }}>▸</span>
+                      {phase.name}
+                      <span style={{ marginLeft: "auto", display: "flex", gap: 5, fontWeight: 400 }}>
+                        {(["adopted", "na", "undecided"] as const).map((st) => {
+                          const n = rows.filter((r) => r.state === st).length;
+                          return n ? (
+                            <span key={st} style={pill(st)}>
+                              {ADOPTION_LABEL[st]} {n}
+                            </span>
+                          ) : null;
+                        })}
+                      </span>
+                    </button>
                   </td>
                 </tr>
-                {rows.map((row) => {
-                  const isAsking = asking?.templateItemId === row.templateItemId;
+                {isOpen(phase.id, rows) && rows.map((row) => {
+                  const isAsking = asking?.templateItemId === row.templateItemId && asking.where === "table";
                   // 지우기 전에 무엇이 사라지는지 core 에게 묻는다 — 규칙을 여기 옮겨 적지 않는다
                   const removal =
                     editing && confirming === row.templateItemId
@@ -320,21 +442,21 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
                       <td style={cell}>
                         <span style={{ display: "flex", gap: 0 }}>
                           <button
-                            style={{ ...choice(row.state === "adopted"), borderRadius: "5px 0 0 5px" }}
+                            style={{ ...decisionChoice("adopted", row.state === "adopted"), borderRadius: "5px 0 0 5px" }}
                             onClick={() => decide(row, "adopted")}
                           >
                             {ADOPTION_LABEL.adopted}
                           </button>
                           <button
-                            style={{ ...choice(row.state === "na"), borderLeft: "none", borderRight: "none", borderRadius: 0 }}
+                            style={{ ...decisionChoice("na", row.state === "na"), borderLeft: "none", borderRight: "none", borderRadius: 0 }}
                             onClick={() =>
-                              setAsking({ templateItemId: row.templateItemId, reason: row.naReason ?? "" })
+                              setAsking({ templateItemId: row.templateItemId, reason: row.naReason ?? "", where: "table" })
                             }
                           >
                             {ADOPTION_LABEL.na}
                           </button>
                           <button
-                            style={{ ...choice(row.state === "undecided"), borderRadius: "0 5px 5px 0" }}
+                            style={{ ...decisionChoice("undecided", row.state === "undecided"), borderRadius: "0 5px 5px 0" }}
                             onClick={() => row.activityId && decide(row, "undecided")}
                             disabled={!row.activityId}
                             title={row.activityId ? "" : `프로젝트에 없는 항목은 이미 ${ADOPTION_LABEL.undecided}입니다`}
@@ -396,6 +518,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
                               aria-label="해당없음 사유"
                               onChange={(e) => setAsking({ ...asking, reason: e.target.value })}
                               onKeyDown={(e) => {
+                                if (e.nativeEvent.isComposing) return;
                                 if (e.key === "Enter") decide(row, "na", asking.reason);
                                 if (e.key === "Escape") setAsking(null);
                               }}
@@ -456,7 +579,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
 
                     {removal && (
                       <tr>
-                        <td colSpan={5} style={{ ...cell, background: "#FCF3F1", fontSize: 12, color: T.ink2 }}>
+                        <td colSpan={5} style={{ ...cell, background: T.criticalBg, fontSize: 12, color: T.ink2 }}>
                           <span style={{ marginRight: 10 }}>
                             <b style={{ color: T.ink }}>‘{row.name}’</b>{" — "}
                             {removal.removesActivity
@@ -621,7 +744,7 @@ export function CoveragePanel({ doc, template, coverage, onChange, onSelect, tem
               key={status.activityId}
               style={{
                 background: T.surface,
-                border: `1px solid ${status.passable ? T.rule : "#E8C9C4"}`,
+                border: `1px solid ${status.passable ? T.rule : T.criticalLine}`,
                 borderRadius: 7,
               }}
             >

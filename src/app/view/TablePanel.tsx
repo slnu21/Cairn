@@ -114,7 +114,7 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
                 <tr
                   key={id}
                   onClick={() => onSelect(id)}
-                  style={{ cursor: "pointer", background: id === selectedId ? "#F4F8FD" : undefined }}
+                  style={{ cursor: "pointer", background: id === selectedId ? T.actBg : undefined }}
                 >
                   <td style={{ ...cell, color: T.ink3 }}>
                     <span

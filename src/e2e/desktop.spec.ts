@@ -80,10 +80,13 @@ test.describe("데스크톱 (Tauri 경계)", () => {
   });
 
   test("앱이 뜨고 Tauri 런타임 위에서 돈다", async () => {
-    await expect(page.getByRole("tab", { name: /흐름/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /계획/ })).toBeVisible();
     // 브라우저 모드와 데스크톱 모드를 가르는 바로 그 판정
     expect(await page.evaluate(() => "__TAURI_INTERNALS__" in window)).toBe(true);
-    await expect(page.getByText("데스크톱")).toBeVisible();
+    // 파일 이름·실행 환경은 ⋯ 메뉴 머리에 있다(2026-11-27 — 머리를 두 줄로 줄이며 옮김)
+    await page.getByRole("button", { name: "파일 메뉴" }).click();
+    await expect(page.getByText(/· 데스크톱$/)).toBeVisible();
+    await page.keyboard.press("Escape");
   });
 
   test("open_path 는 없는 경로를 열기 전에 거절한다", async () => {
@@ -104,7 +107,9 @@ test.describe("데스크톱 (Tauri 경계)", () => {
 
   test("파일 링크를 걸 수 있는 환경으로 인식한다", async () => {
     // 브라우저는 false 라 안내만 뜬다. 데스크톱에서 이게 false 면 기능이 통째로 죽는다.
-    await page.getByRole("button", { name: "+ 활동" }).click();
+    await page.getByRole("tab", { name: /계획/ }).click();
+    await page.getByRole("button", { name: "+ 활동 추가" }).click();
+    await page.locator("aside summary", { hasText: "파일" }).first().click();
     await expect(page.getByRole("button", { name: /파일 걸기/ })).toBeVisible();
     await page.keyboard.press("Control+z");
   });
@@ -216,7 +221,8 @@ test.describe("데스크톱 (Tauri 경계)", () => {
     // 릴리스 exe 는 내보내기를 숨긴다(`view/features.ts`). 이 테스트가 보는 것은 **배포되는
     // 물건**이므로 플래그를 켜서 다시 빌드하지 않고, 숨겨져 있으면 그 사실을 적고 건너뛴다.
     // 브라우저 쪽 같은 테스트가 플래그를 켜고 계속 지킨다.
-    const exportButton = page.getByRole("button", { name: "내보내기" });
+    await page.getByRole("button", { name: "파일 메뉴" }).click();
+    const exportButton = page.getByRole("menuitem", { name: /^내보내기/ });
     test.skip(
       (await exportButton.count()) === 0,
       "내보내기가 숨겨진 빌드다 (VITE_CAIRN_EXPORT 없음) — 브라우저 e2e 가 대신 본다",

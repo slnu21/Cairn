@@ -67,7 +67,9 @@ import { printHtml } from "./view/export/print";
 import { serializeSvg, svgToPng } from "./view/export/svgImage";
 import { FLOW_MAP_LABEL, FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
-import { ZOOM_LEVELS, type ZoomLevel } from "./view/flow/scale";
+import { presetFor, ZOOM_LEVELS } from "./view/flow/scale";
+import { ChainEntry } from "./view/flow/ChainEntry";
+import { Palette, type PaletteCommand } from "./view/Palette";
 import { FEATURES } from "./view/features";
 import { TablePanel } from "./view/TablePanel";
 import { FONT, T } from "./view/theme";
@@ -83,18 +85,27 @@ function nextPaint(): Promise<void> {
   );
 }
 
-type ViewId = "today" | "flow" | "timeline" | "coverage" | "table" | "board";
+type ViewId = "today" | "plan" | "coverage" | "board";
+type PlanView = "flow" | "timeline" | "table";
 
-// 현황판은 맨 뒤 — 다섯은 지금 연 문서의 화면이고 현황판만 여러 파일을 본다
-const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = (
-  ["today", "flow", "timeline", "coverage", "table", "board"] as const
-).map((id) => ({ id, ...VIEW_LABEL[id] }));
+// 탭은 셋 — 흐름도·일정표·표는 같은 계획의 다른 모양이라 계획 탭 안에서 바꾼다(2026-11-27 검토안 8번).
+// 현황판은 지금 연 문서의 화면이 아니므로 ⋯ 메뉴에서 연다. 열려 있는 동안만 탭이 하나 더 보인다.
+const VIEWS: ReadonlyArray<{ id: ViewId; ko: string; en: string }> = (["today", "plan", "coverage"] as const).map((id) => ({
+  id,
+  ...VIEW_LABEL[id],
+}));
+const PLAN_VIEWS: ReadonlyArray<{ id: PlanView; ko: string }> = (["flow", "timeline", "table"] as const).map((id) => ({
+  id,
+  ko: VIEW_LABEL[id].ko,
+}));
 
-const disabledButton: React.CSSProperties = {
-  color: T.ink3,
-  background: T.surfaceAlt,
-  cursor: "default",
-};
+/** 입력 중이면 한 글자 단축키를 먹지 않는다. */
+function typing(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
 
 const button: React.CSSProperties = {
   border: `1px solid ${T.rule}`,
@@ -131,9 +142,18 @@ export function App() {
   >(null);
   // 처음 여는 사람에게 가장 쉬운 화면은 "지금 챙길 것"이 문장으로 나오는 오늘 화면이다.
   const [view, setView] = useState<ViewId>("today");
+  const [planView, setPlanView] = useState<PlanView>("flow");
+  /** 이어 넣기 패널이 열려 있으면 그 기준. 오른쪽 칸이 인스펙터 대신 이것을 보인다. */
+  const [chainFor, setChainFor] = useState<{ anchorId: string | null; phaseId: string } | null>(null);
+  /** 잇기 모드(C) — 활동을 차례로 눌러 잇는다. */
+  const [connectMode, setConnectMode] = useState(false);
+  /** L 키 — 인스펙터의 연결 찾기를 연다. 숫자가 바뀔 때마다 한 번. */
+  const [linkRequest, setLinkRequest] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   /** 예시를 보고 있을 때만 뜨는 세 걸음 안내. 직접 만들거나 열면 사라진다. */
   const [showGuide, setShowGuide] = useState(true);
-  const [zoom, setZoom] = useState<ZoomLevel>(ZOOM_LEVELS[1]);
+  /** 가로 배율(하루당 px). 월·주·일 단추는 미리 정한 값, Ctrl+휠은 그 사이 아무 값. */
+  const [pxPerDay, setPxPerDay] = useState<number>(ZOOM_LEVELS[1].pxPerDay);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 방금 만든 활동 — 인스펙터가 이름 칸에 포커스를 주고 나면 비운다. */
   const [focusNameFor, setFocusNameFor] = useState<string | null>(null);
@@ -147,7 +167,7 @@ export function App() {
   /** 템플릿 보관함. 앱 데이터에 남는다 — 상태에만 두면 껐다 켤 때 사라진다(v0.11 까지 그랬다). */
   const [library, setLibrary] = useState<ProjectTemplate[]>([]);
   // 툴바 드롭다운은 한 번에 하나만 열린다. 둘을 각각 boolean 으로 두면 언젠가 같이 열린다.
-  const [menu, setMenu] = useState<"file" | "export" | "baseline" | null>(null);
+  const [menu, setMenu] = useState<"file" | "export" | "baseline" | "view" | null>(null);
   const [baselineLabel, setBaselineLabel] = useState("");
   /**
    * 현황판(v0.15). 여러 파일을 읽기만 한다 — 문서 상태와 완전히 따로다. `entries` 가 `null` 이면 아직
@@ -512,20 +532,46 @@ export function App() {
    * **그리지 않은 것은 담을 수 없다.** 담지 못하면 요약에서 지도만 빠지고 나머지는 나온다.
    */
   const borrowFlowSvg = async (): Promise<{ svg: SVGSVGElement | null; restore: () => void }> => {
-    const previous = view;
-    if (previous !== "flow") {
-      setView("flow");
+    const previous = { view, planView };
+    const onFlow = view === "plan" && planView === "flow";
+    if (!onFlow) {
+      setView("plan");
+      setPlanView("flow");
       await nextPaint();
     }
     return {
       svg: document.querySelector<SVGSVGElement>(`svg[aria-label="${FLOW_MAP_LABEL}"]`),
       restore: () => {
-        if (previous !== "flow") setView(previous);
+        if (onFlow) return;
+        setView(previous.view);
+        setPlanView(previous.planView);
       },
     };
   };
 
-  const openMenu = (which: "file" | "export" | "baseline") => {
+  /** 흐름도에서 그 활동을 고른다 — 오늘·점검·찾기에서 활동을 누르면 여기로 온다. */
+  const showOnFlow = (id: string) => {
+    setSelectedId(id);
+    setView("plan");
+    setPlanView("flow");
+    setChainFor(null);
+  };
+
+  /** 이어 넣기를 연다. 기준은 고른 활동(없으면 첫 단계에 홀로). 표 보기에서는 흐름도로 간다. */
+  const startChain = (anchorId: string | null = selectedId) => {
+    const anchor = doc.activities.find((a) => a.id === anchorId);
+    const phaseId = anchor?.phaseId ?? [...doc.phases].sort((a, b) => a.order - b.order)[0]?.id;
+    if (!phaseId) {
+      setNote({ kind: "bad", text: "단계가 없습니다. 점검 탭에서 단계를 먼저 만드세요." });
+      return;
+    }
+    setConnectMode(false);
+    setView("plan");
+    if (planView === "table") setPlanView("flow");
+    setChainFor({ anchorId: anchor?.id ?? null, phaseId });
+  };
+
+  const openMenu = (which: "file" | "export" | "baseline" | "view") => {
     setMenu((m) => (m === which ? null : which));
     if (which === "baseline") setBaselineLabel(doc.baseline?.label ?? "");
   };
@@ -705,13 +751,21 @@ export function App() {
 
   const boardTotals = useMemo(() => dashboardTotals(boardEntries ?? []), [boardEntries]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+  // 단축키. 최신 값을 읽도록 핸들러는 ref 에 두고 리스너는 한 번만 단다.
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") {
+      // 가장 안쪽의 것부터 하나씩 닫는다
+      if (connectMode) setConnectMode(false);
+      else if (chainFor) setChainFor(null);
+      else {
         setSelectedId(null);
         setMenu(null);
       }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const key = e.key.toLowerCase();
       // 입력칸 안에서도 문서 되돌리기로 잡는다. 값이 문서에서 오는 제어 컴포넌트라
       // 브라우저의 텍스트 되돌리기는 어차피 아무것도 되돌리지 못한다.
@@ -721,11 +775,41 @@ export function App() {
       } else if ((key === "z" && e.shiftKey) || key === "y") {
         e.preventDefault();
         redo();
+      } else if (key === "k") {
+        e.preventDefault();
+        setPaletteOpen(true);
+      } else if (key === "s") {
+        e.preventDefault();
+        void doSave(e.shiftKey);
+      } else if (key === "o") {
+        e.preventDefault();
+        void doOpen();
       }
-    };
+      return;
+    }
+    if (e.altKey || typing(e.target) || view !== "plan") return;
+    if (e.key === "c" || e.key === "C" || e.key === "ㅊ") {
+      if (planView === "table") return;
+      e.preventDefault();
+      setChainFor(null);
+      setConnectMode((on) => !on);
+    } else if (e.key === "N" || (e.key === "ㅜ" && e.shiftKey)) {
+      e.preventDefault();
+      startChain();
+    } else if (e.key === "n" || e.key === "ㅜ") {
+      e.preventDefault();
+      addHere();
+    } else if ((e.key === "l" || e.key === "ㅣ") && selectedId) {
+      e.preventDefault();
+      setChainFor(null);
+      setLinkRequest((n) => n + 1);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandler.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
+  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -737,26 +821,120 @@ export function App() {
   }, [menu]);
 
   const lateCount = result.alerts.filter((a) => a.kind === "late").length;
+  const isExample = path === null && showGuide;
+  const preset = presetFor(pxPerDay);
+
+  /** ⋯ 메뉴 항목. 자주 안 누르는 파일 동작은 전부 여기 — 머리는 두 줄로(2026-11-27 검토안 7번). */
+  const fileItems: ReadonlyArray<readonly [string, string, () => void, string?]> = [
+    ["새 프로젝트", "템플릿에서 시작합니다", () => setShowNewProject(true)],
+    ["열기", "파일에서 엽니다", () => void doOpen(), "Ctrl+O"],
+    ["저장", path ? "지금 파일에 씁니다(자동 저장도 됩니다)" : "처음 저장할 곳을 고릅니다", () => void doSave(false), "Ctrl+S"],
+    ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true), "Ctrl+Shift+S"],
+    [TERM.baseline, doc.baseline ? `지금 ${doc.baseline.label ?? doc.baseline.savedAt} — 다시 잡기·이름·지우기` : "지금 계획을 얼려 두고 뒤에 견줍니다", () => openMenu("baseline")],
+    ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
+    ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
+    [VIEW_LABEL.board.ko, "여러 .cairn 파일을 한 표로 봅니다", () => setView("board")],
+    ["예시 열기", "내장 예시 프로젝트", reset],
+  ];
+
+  const commands: PaletteCommand[] = [
+    { id: "add", label: "새 활동", hint: "고른 활동 뒤에", keys: "N", run: () => { setView("plan"); addHere(); } },
+    { id: "chain", label: "이어 넣기", hint: "여러 활동을 Enter 로", keys: "Shift+N", run: () => startChain() },
+    { id: "connect", label: "잇기 모드", hint: "차례로 눌러 잇기", keys: "C", run: () => { setView("plan"); setPlanView("flow"); setChainFor(null); setConnectMode(true); } },
+    { id: "today", label: "오늘 보기", run: () => setView("today") },
+    { id: "flow", label: "흐름도 보기", run: () => { setView("plan"); setPlanView("flow"); } },
+    { id: "timeline", label: "일정표 보기", run: () => { setView("plan"); setPlanView("timeline"); } },
+    { id: "table", label: "표 보기", run: () => { setView("plan"); setPlanView("table"); } },
+    { id: "coverage", label: "점검 — 결정할 것", run: () => setView("coverage") },
+    { id: "save", label: "저장", keys: "Ctrl+S", run: () => void doSave(false) },
+    { id: "open", label: "열기", keys: "Ctrl+O", run: () => void doOpen() },
+    { id: "new", label: "새 프로젝트", run: () => setShowNewProject(true) },
+    { id: "baseline", label: TERM.baseline, run: () => openMenu("baseline") },
+    { id: "board", label: VIEW_LABEL.board.ko, run: () => setView("board") },
+  ];
+
+  const chip = (tone: "calc" | "critical" | "criticalSoft" | "ok" | "warn"): React.CSSProperties => ({
+    display: "inline-flex",
+    gap: 4,
+    alignItems: "center",
+    fontSize: 12,
+    borderRadius: 999,
+    padding: "1px 9px",
+    whiteSpace: "nowrap",
+    border: "1px solid",
+    ...(tone === "calc"
+      ? { background: T.calcBg, borderColor: T.calcLine, color: T.calc }
+      : tone === "critical"
+        ? { background: T.critical, borderColor: T.critical, color: T.onStrong, fontWeight: 700 }
+        : tone === "criticalSoft"
+          ? { background: T.criticalBg, borderColor: T.criticalLine, color: T.critical }
+          : tone === "ok"
+            ? { background: T.okBg, borderColor: T.okLine, color: T.ok }
+            : { background: T.warnBg, borderColor: T.warnLine, color: T.warn }),
+  });
+
+  const segButton = (on: boolean, first: boolean, last: boolean): React.CSSProperties => ({
+    font: "inherit",
+    border: `1px solid ${T.rule}`,
+    borderLeft: first ? `1px solid ${T.rule}` : "none",
+    borderRadius: first ? "6px 0 0 6px" : last ? "0 6px 6px 0" : 0,
+    background: on ? T.ink : T.surface,
+    color: on ? T.surface : T.ink2,
+    fontWeight: on ? 600 : 400,
+    padding: "3px 10px",
+    fontSize: 12.5,
+    cursor: "pointer",
+  });
+
+  const rightPanel = chainFor ? (
+    <aside style={{ background: T.surface, borderLeft: `1px solid ${T.rule}`, overflow: "auto", height: "100%", padding: "14px 16px 40px", borderTop: `4px solid ${T.act}` }}>
+      <ChainEntry
+        key={`${chainFor.anchorId}:${chainFor.phaseId}`}
+        doc={doc}
+        anchorId={chainFor.anchorId}
+        phaseId={chainFor.phaseId}
+        onClose={() => setChainFor(null)}
+        onApply={(next, ids) => {
+          edit(next);
+          setChainFor(null);
+          setSelectedId(ids[ids.length - 1] ?? null);
+          setNote({ kind: "ok", text: `활동 ${ids.length}개를 이어 넣었습니다 — Ctrl+Z 한 번이면 통째로 되돌아갑니다` });
+        }}
+      />
+    </aside>
+  ) : (
+    <Inspector
+      doc={doc}
+      result={result}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      onChange={edit}
+      canLinkFiles={adapter.canLinkFiles}
+      onPickFilePath={() => adapter.pickAnyFile()}
+      onOpenFilePath={(path) => adapter.openExternally(path)}
+      focusNameFor={focusNameFor}
+      onNameFocused={() => setFocusNameFor(null)}
+      today={today}
+      onStartChain={() => startChain()}
+      linkRequest={linkRequest}
+    />
+  );
 
   // 높이는 `100vh` 가 아니라 `100%` 다 — vh 는 스크롤바 유무에 따라 흔들린다.
   // `index.html` 의 리셋이 html·body·#root 를 100% 로 잡아 여기까지 내려온다.
   return (
-    <main style={{ font: `13.5px/1.5 ${FONT}`, fontVariantNumeric: "tabular-nums", color: T.ink, background: T.paper, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      <header style={{ padding: "10px 20px 0", background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>Cairn</span>
+    <main style={{ font: `13.5px/1.5 ${FONT}`, fontVariantNumeric: "tabular-nums", color: T.ink, background: T.paper, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+      <header style={{ background: T.surface, borderBottom: `1px solid ${T.rule}` }}>
+        {/* ── 1줄: 무엇을 보고 있나 · 지금 상태 · 되돌리기 · ⋯ ── */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 16px" }}>
+          <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: "-0.01em" }}>Cairn</span>
           {web && (
             <span
               title="계속 고쳐 가는 중입니다 — 파일 형식은 다음 판에서도 열리게 유지합니다"
-              style={{ alignSelf: "center", fontSize: 10.5, fontWeight: 700, color: "#8a4b00", background: "#fff1d6", border: "1px solid #f0d29a", borderRadius: 999, padding: "2px 7px" }}
+              style={{ fontSize: 10.5, fontWeight: 700, color: T.warn, background: T.warnBg, border: `1px solid ${T.warnLine}`, borderRadius: 999, padding: "2px 7px" }}
             >
               베타
             </span>
-          )}
-          {web && (
-            <a href="#about" style={{ alignSelf: "center", fontSize: 12, color: T.ink2 }}>
-              사용법·소개 ↓
-            </a>
           )}
           {/* 이름·코드·담당자는 제자리에서 고친다 — 만든 뒤 바꿀 길이 없었다 */}
           <DraftInput
@@ -764,7 +942,7 @@ export function App() {
             aria-label="프로젝트 이름"
             title="프로젝트 이름 — 눌러서 고칩니다"
             onCommit={(name) => editHead({ name })}
-            style={{ ...headField, fontSize: 16, fontWeight: 600, letterSpacing: "-0.015em", minWidth: 120, maxWidth: 440 }}
+            style={{ ...headField, fontSize: 15.5, fontWeight: 700, letterSpacing: "-0.015em", minWidth: 120, maxWidth: 420 }}
           />
           <DraftInput
             value={doc.project.code ?? ""}
@@ -773,7 +951,7 @@ export function App() {
             aria-label="프로젝트 코드"
             title="프로젝트 코드 (예: EQ-2026-014) — 비워도 됩니다"
             onCommit={(code) => editHead({ code })}
-            style={{ ...headField, minWidth: 64, maxWidth: 200, color: T.ink2 }}
+            style={{ ...headField, minWidth: 40, maxWidth: 160, color: T.ink2, fontSize: 12.5 }}
           />
           <DraftInput
             value={doc.project.owner ?? ""}
@@ -782,99 +960,148 @@ export function App() {
             aria-label="프로젝트 담당자"
             title="프로젝트 담당자(PM) — 비워도 됩니다"
             onCommit={(owner) => editHead({ owner })}
-            style={{ ...headField, minWidth: 48, maxWidth: 160, color: T.ink2 }}
+            style={{ ...headField, minWidth: 36, maxWidth: 140, color: T.ink2, fontSize: 12.5 }}
           />
-          {dirty && <span style={{ color: T.critical, fontSize: 12 }}>● 저장 안 됨</span>}
-          <span style={{ fontSize: 11.5, color: T.ink3 }}>
-            {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
+
+          {/* 지표 — 계산값은 회청, 결정할 것은 빨강 */}
+          <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <label style={{ ...chip("calc"), gap: 6, padding: "0 4px 0 9px" }} title={`${TERM.start} — 바꾸면 일정 전체가 다시 계산됩니다`}>
+              {TERM.start}
+              <input
+                type="date"
+                value={doc.project.anchor.start}
+                onChange={(e) => setStart(e.target.value)}
+                style={{ border: 0, background: "transparent", font: "inherit", fontSize: 12, color: T.ink, padding: "1px 2px" }}
+              />
+            </label>
+            <span style={chip("calc")}>
+              {TERM.finish} <b style={{ color: T.ink }}>{result.projectFinish}</b>
+            </span>
+            <span style={chip("criticalSoft")} title={TERM.criticalPathHint}>
+              {TERM.criticalPath} <b>{result.criticalPath.length}</b>
+            </span>
+            {cov.undecided > 0 ? (
+              <button style={{ ...chip("critical"), font: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }} onClick={() => setView("coverage")} title="점검 화면의 '결정할 것'으로 갑니다">
+                {ADOPTION_LABEL.undecided} {cov.undecided} →
+              </button>
+            ) : (
+              <span style={chip("ok")}>✓ {ADOPTION_LABEL.undecided} 없음</span>
+            )}
+            {lateCount > 0 && <span style={{ ...chip("critical") }}>지연 {lateCount}</span>}
+            {baseDiff && (
+              <span style={chip(baseDiff.finishShift > 0 ? "criticalSoft" : baseDiff.finishShift < 0 ? "ok" : "calc")} title={`${TERM.baseline} ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
+                {TERM.vsBaseline} <b>{baseDiff.finishShift > 0 ? `+${baseDiff.finishShift}` : baseDiff.finishShift}</b>일
+              </span>
+            )}
           </span>
-          <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-            <button
-              onClick={undo}
-              disabled={!canUndo(history)}
-              title="되돌리기 (Ctrl+Z)"
-              style={{ ...button, ...(canUndo(history) ? {} : disabledButton) }}
-            >
-              ↶ 되돌리기
+
+          {isExample && (
+            <span role="note" style={{ ...chip("warn"), gap: 8 }}>
+              <b>지금 보는 것은 예시입니다</b>
+              <button onClick={() => setShowNewProject(true)} style={{ font: "inherit", fontSize: 12, fontWeight: 700, border: 0, background: T.act, color: T.onStrong, borderRadius: 999, padding: "0 9px", cursor: "pointer" }}>
+                새 프로젝트
+              </button>
+              <button onClick={() => setShowGuide(false)} aria-label="안내 닫기" style={{ font: "inherit", fontSize: 12, border: 0, background: "none", color: T.warn, cursor: "pointer", padding: 0 }}>
+                ✕
+              </button>
+            </span>
+          )}
+
+          <span style={{ marginLeft: "auto", display: "flex", gap: 4, alignItems: "center" }}>
+            {web && (
+              <a href="#about" style={{ fontSize: 12, color: T.ink2, marginRight: 6 }}>
+                사용법·소개 ↓
+              </a>
+            )}
+            {dirty ? (
+              <button
+                onClick={() => void doSave(false)}
+                title={path ? "곧 자동 저장됩니다 — 지금 저장하려면 누르세요 (Ctrl+S)" : "아직 파일이 없습니다 — 눌러서 저장할 곳을 고르세요 (Ctrl+S)"}
+                style={{ font: "inherit", fontSize: 12, border: 0, background: "none", color: T.critical, cursor: "pointer", padding: "2px 4px" }}
+              >
+                ● 저장 안 됨
+              </button>
+            ) : path ? (
+              <span style={{ fontSize: 12, color: T.ok, fontWeight: 600 }} title={path}>✓ 저장됨</span>
+            ) : null}
+            <button onClick={undo} disabled={!canUndo(history)} title="되돌리기 (Ctrl+Z)" aria-label="되돌리기" style={{ ...iconButton, ...(canUndo(history) ? {} : { color: T.ghost, cursor: "default" }) }}>
+              ↶
             </button>
-            <button
-              onClick={redo}
-              disabled={!canRedo(history)}
-              title="다시 실행 (Ctrl+Shift+Z)"
-              style={{ ...button, ...(canRedo(history) ? {} : disabledButton) }}
-            >
-              ↷ 다시 실행
+            <button onClick={redo} disabled={!canRedo(history)} title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" style={{ ...iconButton, ...(canRedo(history) ? {} : { color: T.ghost, cursor: "default" }) }}>
+              ↷
             </button>
-            <button
-              style={{ ...button, borderColor: "#2B5FA8", color: "#2B5FA8", fontWeight: 600 }}
-              onClick={() => setShowNewProject(true)}
-            >
-              새 프로젝트
+            <button onClick={() => setPaletteOpen(true)} title="찾기·명령 (Ctrl+K)" aria-label="찾기·명령" style={{ ...iconButton, fontSize: 13 }}>
+              ⌕
             </button>
-            <button style={button} onClick={() => void doOpen()}>열기</button>
-            <button style={button} onClick={() => void doSave(false)}>저장</button>
-            <span ref={menuRef} style={{ position: "relative", display: "inline-flex", gap: 6 }}>
-              {/* 자주 안 누르는 파일 동작은 메뉴로 — 버튼 열두 개가 1280px 에서 두 줄로 접혔다 */}
-              <button style={button} onClick={() => openMenu("file")} aria-expanded={menu === "file"} aria-haspopup="menu">
-                파일 ▾
+            <span ref={menuRef} style={{ position: "relative", display: "inline-flex" }}>
+              <button
+                style={{ ...iconButton, fontWeight: 700 }}
+                onClick={() => openMenu("file")}
+                aria-expanded={menu === "file" || menu === "baseline" || menu === "export"}
+                aria-haspopup="menu"
+                aria-label="파일 메뉴"
+                title="새 프로젝트·열기·저장·기준 계획·템플릿·현황판"
+              >
+                ⋯
               </button>
               {menu === "file" && (
-                <div role="menu" style={{ ...dropdown, width: 232 }}>
-                  {(
-                    [
-                      ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true)],
-                      ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
-                      ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
-                      ["예시 열기", "내장 예시 프로젝트", reset],
-                    ] as const
-                  ).map(([label, hint, run]) => (
+                <div role="menu" style={{ ...dropdown, width: 280 }}>
+                  <div style={{ padding: "4px 9px 6px", fontSize: 11.5, color: T.ink3, borderBottom: `1px solid ${T.ruleSoft}`, marginBottom: 4 }} title={path ?? undefined}>
+                    {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
+                  </div>
+                  {fileItems.map(([label, hint, run, keys]) => (
                     <button
                       key={label}
                       role="menuitem"
                       style={menuItem}
                       onClick={() => {
-                        setMenu(null);
+                        if (label !== TERM.baseline) setMenu(null);
                         run();
                       }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = T.actBg)}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                     >
-                      {label}
+                      <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                        {label}
+                        {keys && <span style={{ color: T.ink3, fontSize: 11 }}>{keys}</span>}
+                      </span>
                       <span style={menuHint}>{hint}</span>
                     </button>
                   ))}
+                  {FEATURES.export && (
+                    <button role="menuitem" style={menuItem} onClick={() => openMenu("export")}>
+                      내보내기<span style={menuHint}>{`요약 한 장·${TERM.flowMap} 그림`}</span>
+                    </button>
+                  )}
+                  {recent.length > 0 && (
+                    <div style={{ borderTop: `1px solid ${T.ruleSoft}`, marginTop: 4, paddingTop: 4 }}>
+                      <span style={{ ...menuHint, padding: "2px 9px" }}>최근 파일</span>
+                      {recent.slice(0, 5).map((r) => (
+                        <button
+                          key={r.path}
+                          role="menuitem"
+                          style={{ ...menuItem, padding: "5px 9px" }}
+                          title={r.path}
+                          onClick={() => {
+                            setMenu(null);
+                            void doOpenRecent(r);
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = T.actBg)}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                        >
+                          {r.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
-              <button
-                style={{ ...button, ...(doc.baseline ? { borderColor: T.rule } : {}) }}
-                onClick={() => openMenu("baseline")}
-                aria-expanded={menu === "baseline"}
-                title={`지금 계획을 ${TERM.baseline}으로 얼려 두고, 뒤에 무엇이 밀렸는지 견줍니다 — ${TERM.baselineHint}`}
-              >
-                {TERM.baseline}
-              </button>
               {menu === "baseline" && (
-                <div
-                  role="menu"
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 5px)",
-                    right: 0,
-                    zIndex: 50,
-                    width: 268,
-                    padding: 5,
-                    background: T.surface,
-                    border: `1px solid ${T.rule}`,
-                    borderRadius: 7,
-                    boxShadow: "0 10px 30px rgba(17,26,35,.2)",
-                    textAlign: "left",
-                  }}
-                >
+                <div role="menu" style={{ ...dropdown, width: 280 }}>
                   <p style={{ margin: 0, padding: "6px 9px", fontSize: 11.5, color: T.ink3, lineHeight: 1.5 }}>
                     {doc.baseline ? (
                       <>
-                        지금 {TERM.baseline} <b style={{ color: T.ink }}>{doc.baseline.label ?? doc.baseline.savedAt}</b> ·{" "}
-                        {doc.baseline.savedAt}
+                        지금 {TERM.baseline} <b style={{ color: T.ink }}>{doc.baseline.label ?? doc.baseline.savedAt}</b> · {doc.baseline.savedAt}
                       </>
                     ) : (
                       <>지금 계획을 얼려 두면 뒤에 무엇이 얼마나 밀렸는지 견줄 수 있습니다.</>
@@ -886,81 +1113,30 @@ export function App() {
                     aria-label={`${TERM.baseline} 이름`}
                     onChange={(e) => setBaselineLabel(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }));
-                      }
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Enter") applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }));
                     }}
-                    style={{
-                      width: "calc(100% - 10px)",
-                      margin: "0 5px 5px",
-                      border: `1px solid ${T.rule}`,
-                      borderRadius: 5,
-                      padding: "4px 7px",
-                      font: "inherit",
-                      fontSize: 12,
-                    }}
+                    style={{ width: "calc(100% - 10px)", margin: "0 5px 5px", border: `1px solid ${T.rule}`, borderRadius: 5, padding: "4px 7px", font: "inherit", fontSize: 12 }}
                   />
-                  <button
-                    style={menuItem}
-                    onClick={() => applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }))}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                  >
+                  <button style={menuItem} onClick={() => applyEdit(() => setBaseline(doc, { savedAt: today, label: baselineLabel }))}>
                     {doc.baseline ? "지금 계획으로 다시 잡기" : `지금 계획을 ${TERM.baseline}으로`}
                     <span style={menuHint}>얼리는 것은 그때의 입력입니다 — 볼 때마다 다시 계산합니다</span>
                   </button>
                   {doc.baseline && (
                     <>
-                      <button
-                        style={menuItem}
-                        onClick={() => applyEdit(() => renameBaseline(doc, baselineLabel))}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
-                        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                      >
+                      <button style={menuItem} onClick={() => applyEdit(() => renameBaseline(doc, baselineLabel))}>
                         이름만 바꾸기
                         <span style={menuHint}>얼려 둔 입력은 건드리지 않습니다</span>
                       </button>
-                      <button
-                        style={{ ...menuItem, color: T.critical }}
-                        onClick={() => applyEdit(() => clearBaseline(doc))}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
-                        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                      >
+                      <button style={{ ...menuItem, color: T.critical }} onClick={() => applyEdit(() => clearBaseline(doc))}>
                         {TERM.baseline} 지우기
                       </button>
                     </>
                   )}
                 </div>
               )}
-
-              {/* 숨겨진 동안에도 코드는 남는다 — 왜 숨겼는지는 view/features.ts */}
-              {FEATURES.export && (
-                <button
-                  style={button}
-                  onClick={() => openMenu("export")}
-                  aria-expanded={menu === "export"}
-                  title={`요약 한 장·${TERM.flowMap} 그림으로 내보냅니다`}
-                >
-                  내보내기
-                </button>
-              )}
               {FEATURES.export && menu === "export" && (
-                <div
-                  role="menu"
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 5px)",
-                    right: 0,
-                    zIndex: 50,
-                    width: 244,
-                    padding: 5,
-                    background: T.surface,
-                    border: `1px solid ${T.rule}`,
-                    borderRadius: 7,
-                    boxShadow: "0 10px 30px rgba(17,26,35,.2)",
-                    textAlign: "left",
-                  }}
-                >
+                <div role="menu" style={{ ...dropdown, width: 244 }}>
                   {(
                     [
                       ["요약 HTML 저장", `${TERM.flowMap}까지 담은 완결형 한 장`, exportSummary],
@@ -968,13 +1144,7 @@ export function App() {
                       ["요약 인쇄 (PDF)", "인쇄 대화상자에서 PDF 로 저장", printSummary],
                     ] as const
                   ).map(([label, hint, run]) => (
-                    <button
-                      key={label}
-                      style={menuItem}
-                      onClick={() => void run()}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = T.surfaceAlt)}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    >
+                    <button key={label} style={menuItem} onClick={() => void run()}>
                       {label}
                       <span style={menuHint}>{hint}</span>
                     </button>
@@ -985,69 +1155,31 @@ export function App() {
           </span>
         </div>
 
-        <div style={{ display: "flex", gap: 20, alignItems: "center", fontSize: 12.5, color: T.ink2, margin: "8px 0", flexWrap: "wrap" }}>
-          <label style={{ display: "flex", gap: 7, alignItems: "center" }}>
-            {TERM.start}
-            <input
-              type="date"
-              value={doc.project.anchor.start}
-              onChange={(e) => setStart(e.target.value)}
-              style={{ border: `1px solid ${T.rule}`, borderRadius: 5, padding: "3px 7px", font: "inherit" }}
-            />
-          </label>
-          <span>{TERM.finish} {result.projectFinish}</span>
-          <span title={TERM.criticalPathHint}>{TERM.criticalPath} <b>{result.criticalPath.length}</b>건</span>
-          <span>{ADOPTION_LABEL.undecided} <b style={{ color: cov.undecided > 0 ? T.critical : T.ink }}>{cov.undecided}</b>건</span>
-          {lateCount > 0 && <span style={{ color: T.critical }}>지연 <b>{lateCount}</b>건</span>}
-          {baseDiff && (
-            <span title={`${TERM.baseline} ${baseDiff.label} (${baseDiff.savedAt}) 대비 종료일 변화`}>
-              {TERM.vsBaseline}{" "}
-              <b style={{ color: baseDiff.finishShift > 0 ? T.critical : baseDiff.finishShift < 0 ? T.ok : T.ink }}>
-                {baseDiff.finishShift > 0 ? `+${baseDiff.finishShift}` : baseDiff.finishShift}
-              </b>
-              일
-            </span>
-          )}
-          {recent.length > 0 && (
-            <span style={{ display: "flex", gap: 6, alignItems: "center", color: T.ink3, fontSize: 11.5 }}>
-              최근:
-              {recent.slice(0, 3).map((r) => (
-                <button key={r.path} onClick={() => void doOpenRecent(r)} style={{ ...button, padding: "2px 8px", fontSize: 11.5 }} title={r.path}>
-                  {r.name}
-                </button>
-              ))}
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+        {/* ── 2줄: 탭 · 계획 보기 도구 ── */}
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "0 16px", background: T.surfaceAlt, borderTop: `1px solid ${T.ruleSoft}` }}>
           <nav style={{ display: "flex", gap: 2 }} role="tablist">
-            {VIEWS.map((v) => (
+            {[...VIEWS, ...(view === "board" ? [{ id: "board" as const, ...VIEW_LABEL.board }] : [])].map((v) => (
               <button
                 key={v.id}
                 role="tab"
                 aria-selected={view === v.id}
                 onClick={() => setView(v.id)}
                 style={{
-                  padding: "8px 14px 7px",
+                  padding: "8px 13px 6px",
                   border: "none",
-                  borderBottom: `2px solid ${view === v.id ? "#2B5FA8" : "transparent"}`,
+                  borderBottom: `3px solid ${view === v.id ? T.act : "transparent"}`,
                   background: "none",
                   font: "inherit",
-                  fontWeight: view === v.id ? 600 : 400,
+                  fontWeight: view === v.id ? 700 : 400,
                   color: view === v.id ? T.ink : T.ink2,
                   cursor: "pointer",
                 }}
               >
                 {v.ko}
-                <small style={{ color: T.ink3, fontSize: 11, marginLeft: 6 }}>{v.en}</small>
-                {v.id === "today" && attentionItems.some((i) => i.severity === 3) && (
-                  <span style={{ color: T.critical, marginLeft: 5 }}>●</span>
-                )}
+                <small style={{ color: T.ink3, fontSize: 10.5, marginLeft: 5 }}>{v.en}</small>
+                {v.id === "today" && attentionItems.some((i) => i.severity === 3) && <span style={{ color: T.critical, marginLeft: 5 }}>●</span>}
                 {v.id === "coverage" && cov.undecided > 0 && (
-                  <span style={{ color: T.critical, marginLeft: 5, fontSize: 11, fontWeight: 600 }}>
-                    {cov.undecided}
-                  </span>
+                  <span style={{ background: T.critical, color: T.onStrong, marginLeft: 5, fontSize: 10.5, fontWeight: 700, borderRadius: 999, padding: "0 6px" }}>{cov.undecided}</span>
                 )}
                 {v.id === "board" && boardTotals.urgent > 0 && (
                   <span style={{ color: T.critical, marginLeft: 5 }} title={`지금 볼 것이 있는 프로젝트 ${boardTotals.urgent}개`}>●</span>
@@ -1056,69 +1188,97 @@ export function App() {
             ))}
           </nav>
 
-          {(view === "flow" || view === "timeline") && (
-            <>
-              <button style={{ ...button, padding: "3px 10px", fontSize: 12 }} onClick={addHere}>
-                + 활동 추가
-              </button>
-              <span style={{ display: "flex" }}>
-                {ZOOM_LEVELS.map((z, i) => (
+          {view === "plan" && (
+            <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 0" }}>
+              <span role="group" aria-label="계획 보기" style={{ display: "flex" }}>
+                {PLAN_VIEWS.map((pv, i) => (
                   <button
-                    key={z.id}
-                    aria-pressed={zoom.id === z.id}
-                    onClick={() => setZoom(z)}
-                    style={{
-                      border: `1px solid ${T.rule}`,
-                      borderLeft: i === 0 ? `1px solid ${T.rule}` : "none",
-                      borderRadius: i === 0 ? "5px 0 0 5px" : i === ZOOM_LEVELS.length - 1 ? "0 5px 5px 0" : 0,
-                      background: zoom.id === z.id ? "#2B5FA8" : T.surface,
-                      color: zoom.id === z.id ? "#fff" : T.ink2,
-                      padding: "3px 10px",
-                      font: "inherit",
-                      fontSize: 12,
-                      cursor: "pointer",
+                    key={pv.id}
+                    aria-pressed={planView === pv.id}
+                    onClick={() => {
+                      setPlanView(pv.id);
+                      if (pv.id !== "flow") setConnectMode(false);
                     }}
+                    style={segButton(planView === pv.id, i === 0, i === PLAN_VIEWS.length - 1)}
                   >
-                    {z.label}
+                    {pv.ko}
                   </button>
                 ))}
               </span>
-              {view === "flow" && (
+              {planView !== "table" && (
+                <span role="group" aria-label="축척" style={{ display: "flex", alignItems: "center" }}>
+                  {ZOOM_LEVELS.map((z, i) => (
+                    <button key={z.id} aria-pressed={preset?.id === z.id} onClick={() => setPxPerDay(z.pxPerDay)} style={segButton(preset?.id === z.id, i === 0, i === ZOOM_LEVELS.length - 1)}>
+                      {z.label}
+                    </button>
+                  ))}
+                  {!preset && (
+                    <span style={{ fontSize: 11, color: T.ink3, marginLeft: 6 }} title="Ctrl+휠로 바꾼 배율">
+                      {Math.round((pxPerDay / ZOOM_LEVELS[1].pxPerDay) * 100)}%
+                    </span>
+                  )}
+                </span>
+              )}
+              {planView === "flow" && (
+                <span style={{ position: "relative" }}>
+                  <button
+                    onClick={() => openMenu("view")}
+                    aria-expanded={menu === "view"}
+                    style={{ ...toolButton, ...(criticalOnly || !showUndecided ? { borderColor: T.act, color: T.act } : {}) }}
+                  >
+                    보기 ▾
+                  </button>
+                  {menu === "view" && (
+                    <div role="menu" style={{ ...dropdown, width: 220, padding: 8, display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+                      <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                        <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
+                        {TERM.criticalPath}만
+                      </label>
+                      <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                        <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
+                        {ADOPTION_LABEL.undecided} 표시
+                      </label>
+                      <div style={{ borderTop: `1px solid ${T.ruleSoft}`, paddingTop: 6, display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: T.ink2 }}>
+                        <span title={TERM.criticalPathHint}><i style={legendLine(T.critical)} />{TERM.criticalPath}</span>
+                        <span title={TERM.floatHint}><i style={legendLine(T.ghost, "dashed")} />{TERM.float}</span>
+                        <span><i style={{ ...legendLine(T.critical, "dashed"), width: 14 }} />{ADOPTION_LABEL.undecided} — 결정 필요</span>
+                        <span style={{ color: T.ink3 }}>Ctrl+휠 확대·축소 · Shift+휠 가로 이동</span>
+                      </div>
+                    </div>
+                  )}
+                </span>
+              )}
+              {planView !== "table" && (
                 <>
-                  <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
-                    <input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} />
-                    {TERM.criticalPath}만
-                  </label>
-                  <label style={{ fontSize: 12, color: T.ink2, display: "flex", gap: 5, alignItems: "center", cursor: "pointer" }}>
-                    <input type="checkbox" checked={showUndecided} onChange={(e) => setShowUndecided(e.target.checked)} />
-                    {ADOPTION_LABEL.undecided} 표시
-                  </label>
+                  <button style={toolButton} onClick={addHere} title="고른 활동 뒤에 하나 (N)">
+                    + 활동 추가
+                  </button>
+                  <button style={toolButton} onClick={() => startChain()} title="여러 활동을 Enter 로 이어서 (Shift+N)">
+                    + 이어 넣기
+                  </button>
                 </>
               )}
-              <span style={{ marginLeft: "auto", display: "flex", gap: 14, fontSize: 11.5, color: T.ink2, alignItems: "center" }}>
-                <span title={TERM.criticalPathHint}><i style={legendLine(T.critical)} />{TERM.criticalPath}</span>
-                <span title={TERM.floatHint}><i style={legendLine(T.ghost, "dashed")} />{TERM.float}</span>
-              </span>
-            </>
+              {planView === "flow" && (
+                <button
+                  aria-pressed={connectMode}
+                  onClick={() => {
+                    setChainFor(null);
+                    setConnectMode((on) => !on);
+                  }}
+                  title="잇기 모드 (C) — 활동을 차례로 눌러 잇습니다"
+                  style={{ ...toolButton, ...(connectMode ? { background: T.act, borderColor: T.act, color: T.onStrong, fontWeight: 700 } : { borderColor: T.actLine, color: T.act, fontWeight: 600 }) }}
+                >
+                  ⛓ 잇기{connectMode ? " 끝내기" : ""}
+                </button>
+              )}
+            </span>
           )}
         </div>
 
         {external && (
           <div
             role="alert"
-            style={{
-              margin: "0 0 10px",
-              padding: "8px 11px",
-              borderRadius: 6,
-              fontSize: 12.5,
-              background: "#FDF6E7",
-              border: "1px solid #E8D3A6",
-              color: T.ink,
-              display: "flex",
-              gap: 10,
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
+            style={{ margin: "8px 16px", padding: "8px 11px", borderRadius: 6, fontSize: 12.5, background: T.warnBg, border: `1px solid ${T.warnLine}`, color: T.ink, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}
           >
             <span style={{ flex: 1, minWidth: 240 }}>
               <b>{name}</b> 이(가) 바깥에서 바뀌었습니다.{" "}
@@ -1140,53 +1300,39 @@ export function App() {
             </button>
           </div>
         )}
-        {showGuide && path === null && (
-          <div
-            role="note"
-            style={{
-              margin: "0 0 10px",
-              padding: "8px 12px",
-              borderRadius: 6,
-              fontSize: 12.5,
-              background: T.surfaceAlt,
-              border: `1px solid ${T.rule}`,
-              color: T.ink2,
-              display: "flex",
-              gap: 14,
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
-          >
-            <b style={{ color: T.ink }}>지금 보는 것은 예시입니다.</b>
-            <span>① <b>새 프로젝트</b>에서 템플릿 고르기</span>
-            <span>② <b>점검</b> 탭에서 {ADOPTION_LABEL.undecided} 항목을 {ADOPTION_LABEL.adopted}·{ADOPTION_LABEL.na}(사유)로 정하기</span>
-            <span>③ <b>일정표</b>·<b>오늘</b>에서 날짜와 챙길 것 보기</span>
-            <button
-              onClick={() => setShowGuide(false)}
-              aria-label="안내 닫기"
-              style={{ marginLeft: "auto", border: "none", background: "transparent", color: T.ink3, cursor: "pointer", font: "inherit" }}
-            >
-              닫기
-            </button>
-          </div>
-        )}
-        {note && (
-          <div
-            style={{
-              margin: "0 0 10px",
-              padding: "7px 11px",
-              borderRadius: 6,
-              fontSize: 12.5,
-              background: note.kind === "ok" ? "#F1F8F4" : "#FCF3F1",
-              border: `1px solid ${note.kind === "ok" ? "#BEDCC9" : "#E8C9C4"}`,
-              color: note.kind === "ok" ? T.ok : T.critical,
-              whiteSpace: "pre-wrap",
-            }}
-          >
-            {note.text}
-          </div>
-        )}
       </header>
+
+      {/* 알림은 화면을 밀지 않는다 — 위에 떠 있다가 사라진다(실패는 닫을 때까지) */}
+      {note && (
+        <div
+          role={note.kind === "bad" ? "alert" : undefined}
+          aria-live="polite"
+          style={{
+            position: "absolute",
+            top: 122,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 60,
+            maxWidth: "min(720px, calc(100% - 32px))",
+            padding: "7px 12px",
+            borderRadius: 7,
+            fontSize: 12.5,
+            background: note.kind === "ok" ? T.okBg : T.criticalBg,
+            border: `1px solid ${note.kind === "ok" ? T.okLine : T.criticalLine}`,
+            color: note.kind === "ok" ? T.ok : T.critical,
+            whiteSpace: "pre-wrap",
+            boxShadow: "0 6px 18px rgba(17,26,35,0.14)",
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+          }}
+        >
+          <span>{note.text}</span>
+          <button onClick={() => setNote(null)} aria-label="알림 닫기" style={{ font: "inherit", border: 0, background: "none", color: "inherit", cursor: "pointer", padding: 0 }}>
+            ✕
+          </button>
+        </div>
+      )}
 
       <div style={{ flex: 1, minHeight: 0 }}>
         {view === "today" && (
@@ -1195,64 +1341,33 @@ export function App() {
             result={result}
             coverage={cov}
             items={attentionItems}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setView("flow");
-            }}
+            onSelect={showOnFlow}
           />
         )}
-        {view === "flow" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 322px", height: "100%" }}>
+        {view === "plan" && planView === "flow" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 344px", height: "100%" }}>
             <FlowMap
               doc={doc}
               result={result}
-              pxPerDay={zoom.pxPerDay}
+              pxPerDay={pxPerDay}
               today={today}
               selectedId={selectedId}
               onSelect={setSelectedId}
               showUndecided={showUndecided}
               criticalOnly={criticalOnly}
               onChange={edit}
+              onZoom={setPxPerDay}
+              onStartChain={(id) => startChain(id)}
+              connectMode={connectMode}
+              onError={(text) => setNote({ kind: "bad", text })}
             />
-            <Inspector
-              doc={doc}
-              result={result}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onChange={edit}
-              canLinkFiles={adapter.canLinkFiles}
-              onPickFilePath={() => adapter.pickAnyFile()}
-              onOpenFilePath={(path) => adapter.openExternally(path)}
-              focusNameFor={focusNameFor}
-              onNameFocused={() => setFocusNameFor(null)}
-              today={today}
-            />
+            {rightPanel}
           </div>
         )}
-        {view === "timeline" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 322px", height: "100%" }}>
-            <Timeline
-              doc={doc}
-              result={result}
-              pxPerDay={zoom.pxPerDay}
-              today={today}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onChange={edit}
-            />
-            <Inspector
-              doc={doc}
-              result={result}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onChange={edit}
-              canLinkFiles={adapter.canLinkFiles}
-              onPickFilePath={() => adapter.pickAnyFile()}
-              onOpenFilePath={(path) => adapter.openExternally(path)}
-              focusNameFor={focusNameFor}
-              onNameFocused={() => setFocusNameFor(null)}
-              today={today}
-            />
+        {view === "plan" && planView === "timeline" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 344px", height: "100%" }}>
+            <Timeline doc={doc} result={result} pxPerDay={pxPerDay} today={today} selectedId={selectedId} onSelect={setSelectedId} onChange={edit} />
+            {rightPanel}
           </div>
         )}
         {view === "coverage" && (
@@ -1262,21 +1377,11 @@ export function App() {
             coverage={cov}
             templates={[...library, ...BUILT_IN_TEMPLATES]}
             onChange={edit}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setView("flow");
-            }}
+            onSelect={showOnFlow}
           />
         )}
-        {view === "table" && (
-          <TablePanel
-            doc={doc}
-            result={result}
-            coverage={cov}
-            diff={baseDiff}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-          />
+        {view === "plan" && planView === "table" && (
+          <TablePanel doc={doc} result={result} coverage={cov} diff={baseDiff} selectedId={selectedId} onSelect={setSelectedId} />
         )}
         {view === "board" && (
           <DashboardPanel
@@ -1293,6 +1398,10 @@ export function App() {
           />
         )}
       </div>
+
+      {paletteOpen && (
+        <Palette doc={doc} commands={commands} onGo={showOnFlow} onClose={() => setPaletteOpen(false)} />
+      )}
 
       <NewProjectDialog
         open={showNewProject}
@@ -1328,7 +1437,7 @@ const headField = {
   font: "inherit",
   background: "transparent",
   color: T.ink,
-  outlineColor: "#2B5FA8",
+  outlineColor: T.act,
   fieldSizing: "content",
 } as React.CSSProperties;
 
@@ -1375,3 +1484,28 @@ const legendLine = (color: string, style: "solid" | "dashed" = "solid"): React.C
   marginRight: 5,
   verticalAlign: "middle",
 });
+
+/** 머리 오른쪽의 아이콘 단추(되돌리기·다시·찾기·⋯). */
+const iconButton: React.CSSProperties = {
+  font: "inherit",
+  border: "1px solid transparent",
+  borderRadius: 6,
+  background: "transparent",
+  color: T.ink2,
+  padding: "2px 8px",
+  fontSize: 15,
+  lineHeight: 1.3,
+  cursor: "pointer",
+};
+
+/** 계획 보기 줄의 작은 단추. */
+const toolButton: React.CSSProperties = {
+  font: "inherit",
+  border: `1px solid ${T.rule}`,
+  borderRadius: 6,
+  background: T.surface,
+  color: T.ink2,
+  padding: "3px 10px",
+  fontSize: 12.5,
+  cursor: "pointer",
+};

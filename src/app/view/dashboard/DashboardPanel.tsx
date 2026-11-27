@@ -215,7 +215,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
               {sorted.map((e) => {
                 if (e.kind === "error") {
                   return (
-                    <tr key={`!${e.path}`} style={{ background: "#FCF3F1" }}>
+                    <tr key={`!${e.path}`} style={{ background: T.criticalBg }}>
                       <td style={{ ...cell, color: T.ink }}>
                         {e.fileName}
                         <div style={{ color: T.ink3, fontSize: 11, marginTop: 1, whiteSpace: "normal" }} title={e.path}>{e.path}</div>
@@ -232,7 +232,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
                   <tr
                     key={r.path}
                     onClick={() => props.onOpen(r)}
-                    style={{ cursor: "pointer", background: isCurrent ? "#F4F8FD" : undefined }}
+                    style={{ cursor: "pointer", background: isCurrent ? T.actBg : undefined }}
                     title={`${r.path} — 눌러서 엽니다`}
                   >
                     <td style={{ ...cell, minWidth: 220 }}>
@@ -240,7 +240,7 @@ export function DashboardPanel(props: DashboardPanelProps) {
                         {r.urgent && <span style={{ color: T.critical, marginRight: 6 }} title="지금 봐야 할 것이 있다">●</span>}
                         {r.name}
                       </span>
-                      {isCurrent && <span style={{ marginLeft: 8, fontSize: 11, color: "#2B5FA8" }}>열려 있음</span>}
+                      {isCurrent && <span style={{ marginLeft: 8, fontSize: 11, color: T.act }}>열려 있음</span>}
                       <div style={{ color: T.ink3, fontSize: 11, marginTop: 1 }}>
                         {[r.code, r.owner, `${r.done}/${r.total} 완료`, r.fileName].filter(Boolean).join(" · ")}
                       </div>

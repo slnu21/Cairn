@@ -126,6 +126,8 @@ export const SCHEDULE_COLUMN = {
 /** 화면 탭. `en` 은 병기용 작은 글씨. */
 export const VIEW_LABEL = {
   today: { ko: "오늘", en: "Today" },
+  // 흐름도·일정표·표는 같은 계획의 다른 모양이라 한 탭 안에서 바꾼다(2026-11-27)
+  plan: { ko: "계획", en: "Plan" },
   flow: { ko: "흐름도", en: "Flow" },
   timeline: { ko: "일정표", en: "Gantt" },
   coverage: { ko: "점검", en: "Checklist" },

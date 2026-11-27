@@ -133,7 +133,7 @@ export function SaveTemplateDialog({
           <button
             onClick={save}
             disabled={!trimmed}
-            style={{ ...ghost, background: trimmed ? "#2B5FA8" : T.ruleSoft, borderColor: trimmed ? "#2B5FA8" : T.rule, color: trimmed ? "#fff" : T.ink3, fontWeight: 600, cursor: trimmed ? "pointer" : "not-allowed" }}
+            style={{ ...ghost, background: trimmed ? T.act : T.ruleSoft, borderColor: trimmed ? T.act : T.rule, color: trimmed ? "#fff" : T.ink3, fontWeight: 600, cursor: trimmed ? "pointer" : "not-allowed" }}
           >
             보관함에 저장
           </button>

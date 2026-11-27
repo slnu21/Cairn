@@ -26,7 +26,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   // 처음 화면은 오늘 탭이다(아래 "처음 연 사람" 시험). 나머지 시험은 흐름도에서 시작한다.
   await expect(page.getByRole("tab", { name: /^오늘[A-Z]/ })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: /^흐름도[A-Z]/ }).click();
+  await go(page, "흐름도");
 });
 
 /**
@@ -59,16 +59,55 @@ function tab(page: Page, ko: string) {
   return page.getByRole("tab", { name: new RegExp(`^${ko}[A-Z]`) });
 }
 
+/**
+ * 화면으로 간다. 탭은 오늘·계획·점검 셋이고(2026-11-27), 흐름도·일정표·표는 계획 안에서 바꾸며,
+ * 현황판은 ⋯ 메뉴에서 연다.
+ */
+const PLAN_VIEWS = ["흐름도", "일정표", "표"];
+async function go(page: Page, ko: string) {
+  if (PLAN_VIEWS.includes(ko)) {
+    await go(page, "계획");
+    await page.getByRole("group", { name: "계획 보기" }).getByRole("button", { name: ko, exact: true }).click();
+  } else if (ko === "현황판") {
+    await fileMenu(page);
+    await page.getByRole("menuitem", { name: /^현황판/ }).click();
+  } else {
+    await tab(page, ko).click();
+  }
+}
+
+/** 지금 그 화면인가. */
+async function expectOn(page: Page, ko: string) {
+  if (PLAN_VIEWS.includes(ko)) {
+    await expect(tab(page, "계획")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("group", { name: "계획 보기" }).getByRole("button", { name: ko, exact: true })).toHaveAttribute("aria-pressed", "true");
+  } else {
+    await expect(tab(page, ko)).toHaveAttribute("aria-selected", "true");
+  }
+}
+
+/** ⋯ 메뉴 — 새 프로젝트·열기·저장·기준 계획·템플릿·현황판. */
+async function fileMenu(page: Page) {
+  await page.getByRole("button", { name: "파일 메뉴" }).click();
+}
+
+/** 인스펙터의 접힌 줄을 편다. */
+async function unfold(page: Page, title: string) {
+  const summary = page.locator("aside summary", { hasText: title }).first();
+  const open = await summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open);
+  if (!open) await summary.click();
+}
+
 test("예시 프로젝트가 여섯 화면 모두 뜬다", async ({ page }) => {
   for (const ko of ["오늘", "흐름도", "일정표", "점검", "표", "현황판"]) {
-    await tab(page, ko).click();
-    await expect(tab(page, ko)).toHaveAttribute("aria-selected", "true");
+    await go(page, ko);
+    await expectOn(page, ko);
   }
 });
 
 test("바깥 스크롤이 생기지 않는다 — 이중 스크롤 회귀 방지", async ({ page }) => {
   for (const ko of ["오늘", "흐름도", "일정표", "점검", "표", "현황판"]) {
-    await tab(page, ko).click();
+    await go(page, ko);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
     );
@@ -131,10 +170,9 @@ test("+ 활동 추가는 선택한 활동의 후행으로 붙고 이름부터 �
   await name.fill("제작 완료 보고");
   await name.press("Enter");
 
-  // 선행 (1) 에 방금 선택했던 활동이 있다
-  const predecessors = page.locator("aside").getByText(/^선행 \(1\)/);
-  await expect(predecessors).toBeVisible();
-  await expect(page.locator("aside").getByRole("button", { name: "장비 제작" })).toBeVisible();
+  // 앞 활동 1 — 방금 선택했던 활동이다
+  await expect(page.locator("aside").getByText("앞 1 · 뒤 0")).toBeVisible();
+  await expect(page.locator("aside").getByRole("button", { name: "장비 제작", exact: true })).toBeVisible();
 });
 
 test("프로젝트 이름·코드·담당자는 머리에서 제자리 편집한다", async ({ page }) => {
@@ -162,6 +200,9 @@ test("새 프로젝트에 코드·담당자를 적으면 머리에 보인다", a
   await page.getByRole("button", { name: "새 프로젝트" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByPlaceholder("예: B라인 검사기 도입").fill("C라인 검사기");
+  // 고를 것은 이름·착수일·템플릿 — 나머지는 접혀 있다
+  await expect(dialog.getByPlaceholder("예: EQ-2026-014")).toBeHidden();
+  await dialog.getByText("더 보기").click();
   await dialog.getByPlaceholder("예: EQ-2026-014").fill("EQ-2026-100");
   await dialog.getByPlaceholder("예: 김OO").fill("박PM");
   await dialog.getByRole("button", { name: "만들기" }).click();
@@ -171,7 +212,7 @@ test("새 프로젝트에 코드·담당자를 적으면 머리에 보인다", a
   await expect(page.getByLabel("프로젝트 담당자")).toHaveValue("박PM");
 
   // 새 프로젝트는 한국 공휴일을 들고 시작한다 — 넣을 것이 없어 버튼이 꺼져 있다
-  await tab(page, "점검").click();
+  await go(page, "점검");
   await expect(page.getByRole("button", { name: /한국 공휴일 .* 넣기/ })).toBeDisabled();
   await expect(page.getByText(/^휴일 \d+일$/)).not.toHaveText("휴일 0일");
 });
@@ -184,7 +225,7 @@ test("한국 공휴일을 넣으면 종료 예정이 밀린다", async ({ page }
   const finish = page.getByText(/^종료 예정 \d{4}-\d{2}-\d{2}$/);
   const before = (await finish.innerText()).slice(-10);
 
-  await tab(page, "점검").click();
+  await go(page, "점검");
   const fill = page.getByRole("button", { name: /한국 공휴일 .* 넣기/ });
   await expect(fill).toBeEnabled();
   await fill.click();
@@ -203,7 +244,7 @@ test("한국 공휴일을 넣으면 종료 예정이 밀린다", async ({ page }
  * 여러 프로젝트를 만들려면 매번 파일을 다시 찾아야 했다. 보관함은 앱 데이터(브라우저는 localStorage)에 남는다.
  */
 test("템플릿으로 저장하면 보관함에 남고, 새로고침해도 새 프로젝트 대화상자에 보인다", async ({ page }) => {
-  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await fileMenu(page);
   await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
 
   const dialog = page.getByRole("dialog", { name: "템플릿으로 저장" });
@@ -215,7 +256,7 @@ test("템플릿으로 저장하면 보관함에 남고, 새로고침해도 새 �
 
   // 새로고침 — 상태가 아니라 보관함에 있어야 살아남는다
   await page.reload();
-  await expect(tab(page, "흐름도")).toBeVisible();
+  await expect(tab(page, "계획")).toBeVisible();
   await page.getByRole("button", { name: "새 프로젝트" }).click();
   const card = page.getByRole("button", { name: "템플릿 내 설비 표준", exact: true });
   await expect(card).toBeVisible();
@@ -229,14 +270,14 @@ test("템플릿으로 저장하면 보관함에 남고, 새로고침해도 새 �
 
 test("보관함 템플릿으로 만든 프로젝트를 다시 템플릿으로 저장하면 다음 판이 된다", async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
-  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await fileMenu(page);
   await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
   await page.getByRole("dialog").getByPlaceholder("예: 설비 도입 표준").fill("판 올리기 표준");
   await page.getByRole("button", { name: "보관함에 저장" }).click();
   await expect(page.getByText(/'판 올리기 표준' v1/)).toBeVisible();
 
   // 방금 저장한 프로젝트는 그 판의 인스턴스다 — 다시 저장하면 v2
-  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await fileMenu(page);
   await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
   const dialog = page.getByRole("dialog", { name: "템플릿으로 저장" });
   await expect(dialog.getByPlaceholder("예: 설비 도입 표준")).toHaveValue("판 올리기 표준");
@@ -252,13 +293,13 @@ test("보관함 템플릿으로 만든 프로젝트를 다시 템플릿으로 �
 test("표준과 달라지면 점검 탭이 알리고, 받아들이면 미정으로 들어온다", async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem("cairn.templates.json"));
   // 지금 프로젝트를 표준 v1 로 — 이 순간 프로젝트는 v1 의 인스턴스
-  await page.getByRole("button", { name: "파일 ▾" }).click();
+  await fileMenu(page);
   await page.getByRole("menuitem", { name: /템플릿으로 저장/ }).click();
   await page.getByRole("dialog").getByPlaceholder("예: 설비 도입 표준").fill("동기화 표준");
   await page.getByRole("button", { name: "보관함에 저장" }).click();
   await expect(page.getByText(/'동기화 표준' v1/)).toBeVisible();
 
-  await tab(page, "점검").click();
+  await go(page, "점검");
   await expect(page.getByRole("status")).toHaveCount(0); // 같은 판이니 배너 없음
 
   // 문서에서 항목 하나를 기준에서 뺀다 → 표준 쪽에서는 '추가'로 잡힌다
@@ -294,7 +335,7 @@ test("프로젝트 고유 활동을 표준 항목으로 올리면 점검 표에 
   await page.getByRole("button", { name: "표준 항목으로 올리기" }).click();
   await expect(page.locator("aside").getByText("표준 항목", { exact: true })).toBeVisible();
 
-  await tab(page, "점검").click();
+  await go(page, "점검");
   const row = page.getByRole("row").filter({ hasText: "제작 중 사진 기록" }).first();
   await expect(row).toBeVisible();
   await expect(row.getByRole("button", { name: "적용" })).toBeVisible();
@@ -310,6 +351,7 @@ test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 �
   const before = (await finish.innerText()).slice(-10);
 
   await select(page, "견적 요청·접수");
+  await unfold(page, "실적");
   const start = page.getByLabel("착수 실적");
   // 예시는 오늘 기준으로 밀려 있고, 진행 중 활동에는 계획 착수일이 실적으로 적혀 있다 — 그보다 한 주 늦게
   const planned = await start.inputValue();
@@ -319,14 +361,14 @@ test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 �
   const after = (await finish.innerText()).slice(-10);
   expect(after > before, `${before} → ${after}`).toBe(true);
   // 상태가 진행으로 따라갔다
-  await expect(page.locator("aside select").nth(2)).toHaveValue("doing");
+  await expect(page.locator("aside").getByRole("group", { name: "상태" }).getByRole("button", { name: "진행" })).toHaveAttribute("aria-pressed", "true");
 
   await page.getByRole("button", { name: "오늘 완료" }).click();
-  await expect(page.locator("aside select").nth(2)).toHaveValue("done");
+  await expect(page.locator("aside").getByRole("group", { name: "상태" }).getByRole("button", { name: "완료" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("aside").getByText("끝남 — 계획 대신 이 날짜로 계산")).toBeVisible();
 
   // 표에 실적 열이 생긴다
-  await tab(page, "표").click();
+  await go(page, "표");
   await expect(page.getByRole("columnheader", { name: "착수 실적" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "견적 요청·접수" }).first()).toContainText(late);
 });
@@ -343,7 +385,7 @@ test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ 
 });
 
 test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async ({ page }) => {
-  await page.getByRole("tab", { name: /일정표/ }).click();
+  await go(page, "일정표");
   const { box } = await grabbable(page, 'span[title*="착수일 옮기기"]');
 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -360,7 +402,7 @@ test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async
 });
 
 test("기간 손잡이를 끌면 기간 변화를 먼저 말한다", async ({ page }) => {
-  await page.getByRole("tab", { name: /일정표/ }).click();
+  await go(page, "일정표");
   const { box } = await grabbable(page, 'span[title*="기간 바꾸기"]');
 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -377,7 +419,7 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
   // 바로 click() 하므로, 요소가 아니라 파일 선택 이벤트를 잡는다.
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "열기", exact: true }).click(),
+    fileMenu(page).then(() => page.getByRole("menuitem", { name: /^열기/ }).click()),
   ]);
   await chooser.setFiles(FIXTURE);
   // 프로젝트 이름은 머리의 편집칸(input)이라 getByText 로는 안 잡힌다
@@ -386,6 +428,7 @@ test("깨진 파일 링크는 조용히 넘어가지 않는다", async ({ page }
   await select(page, "도면 검토");
 
   // 파일 섹션은 인스펙터 아래쪽이다 — 여기서 누른 오류가 위쪽에만 뜨면 화면 밖이 된다
+  await unfold(page, "파일");
   const open = page.locator('aside button[title*="눌러서 열기"]').first();
   await open.scrollIntoViewIfNeeded();
   await open.click();
@@ -443,7 +486,8 @@ test("표준 항목을 더하고 지운다 — 편집은 한 번 눌러야 열�
  * 플래그 없이 띄운 dev 서버를 재사용하면 버튼이 없다 — "찾지 못했다"로 헤매지 않게 이유를 말한다.
  */
 async function openExport(page: Page) {
-  const button = page.getByRole("button", { name: "내보내기" });
+  await fileMenu(page);
+  const button = page.getByRole("menuitem", { name: /^내보내기/ });
   await expect(
     button,
     "내보내기 버튼이 없다 — VITE_CAIRN_EXPORT=1 없이 띄운 dev 서버(1420)를 재사용한 것 아닌가",
@@ -578,27 +622,29 @@ test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) =>
 test("기준 계획을 잡으면 기준 대비가 머리와 표에 나타난다", async ({ page }) => {
   await expect(page.getByText(/기준 대비/)).toHaveCount(0);
 
-  await page.getByRole("button", { name: "기준 계획" }).click();
+  await fileMenu(page);
+  await page.getByRole("menuitem", { name: /^기준 계획/ }).click();
   await page.getByLabel("기준 계획 이름").fill("계약 시점");
   await page.getByRole("button", { name: /지금 계획을 기준 계획으로/ }).click();
 
   // 막 잡았으니 종료는 그대로다
   await expect(page.getByText(/기준 대비/).first()).toBeVisible();
 
-  await tab(page, "표").click();
+  await go(page, "표");
   await expect(page.getByRole("columnheader", { name: "기준 착수" })).toBeVisible();
   await expect(page.getByText("계약 시점")).toBeVisible();
   await expect(page.getByText(/밀림 0 · 당김 0 · 추가 0 · 빠짐 0/)).toBeVisible();
 
   // 기준선 뒤에 들어온 활동은 `추가`로 잡힌다
-  await tab(page, "흐름도").click();
+  await go(page, "흐름도");
   await page.getByRole("button", { name: "+ 활동" }).click();
-  await tab(page, "표").click();
+  await go(page, "표");
   await expect(page.getByText(/추가 1/)).toBeVisible();
 });
 
 test("기준 계획을 잡으면 요약 HTML 에도 실린다", async ({ page }) => {
-  await page.getByRole("button", { name: "기준 계획" }).click();
+  await fileMenu(page);
+  await page.getByRole("menuitem", { name: /^기준 계획/ }).click();
   await page.getByRole("button", { name: /지금 계획을 기준 계획으로/ }).click();
 
   await openExport(page);
@@ -617,7 +663,7 @@ test("기준 계획을 잡으면 요약 HTML 에도 실린다", async ({ page })
  * 나머지가 표에 오르는가, 행을 누르면 정말 그 파일이 열리는가, 편집 손잡이가 정말 없는가는 화면에서만 보인다.
  */
 test("현황판 — 여러 파일을 한 표에 놓고, 깨진 파일은 한 줄로 말하고, 행을 누르면 그 파일을 연다", async ({ page }) => {
-  await tab(page, "현황판").click();
+  await go(page, "현황판");
   await expect(page.getByText(/읽기만 하고/)).toBeVisible();
 
   const [chooser] = await Promise.all([
@@ -656,7 +702,7 @@ test("현황판 — 여러 파일을 한 표에 놓고, 깨진 파일은 한 줄
   await expect(tab(page, "오늘")).toHaveAttribute("aria-selected", "true");
 
   // 돌아오면 같은 곳을 다시 읽고, 열려 있는 파일을 표시한다
-  await tab(page, "현황판").click();
+  await go(page, "현황판");
   await expect(rows).toHaveCount(3);
   await expect(table.getByText("열려 있음")).toBeVisible();
 });
@@ -694,7 +740,7 @@ test("바깥에서 바뀐 파일 — 편집이 없으면 다시 읽고, 있으�
   const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const renamed = (name: string) => JSON.stringify({ ...JSON.parse(original), project: { ...JSON.parse(original).project, name } }, null, 2);
 
-  await page.getByRole("button", { name: "열기", exact: true }).click();
+  await fileMenu(page).then(() => page.getByRole("menuitem", { name: /^열기/ }).click());
   await expect(page.getByLabel("프로젝트 이름")).toHaveValue("설비 C — 조용");
 
   // 1. 편집이 없으면 포커스에서 그냥 바꿔 끼운다
@@ -789,7 +835,7 @@ test("저장 안 한 편집이 있으면 떠나기 전에 묻는다", async ({ p
 });
 
 test("일정 표를 CSV 로 내보낸다 — 엑셀용 BOM, 표와 같은 행 수", async ({ page }) => {
-  await page.getByRole("button", { name: /파일/ }).click();
+  await fileMenu(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("menuitem", { name: /엑셀용 표/ }).click(),
@@ -799,7 +845,7 @@ test("일정 표를 CSV 로 내보낸다 — 엑셀용 BOM, 표와 같은 행 �
   expect(csv.charCodeAt(0)).toBe(0xfeff);
   const lines = csv.slice(1).trimEnd().split(/\r\n/);
   expect(lines[0]).toMatch(/^단계,활동,결정,/);
-  await tab(page, "표").click();
+  await go(page, "표");
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   expect(lines.length - 1).toBe(await page.locator("table").first().locator("tbody tr").count());
 });

@@ -198,6 +198,7 @@ export function NewProjectDialog({
                 placeholder="예: B라인 검사기 도입"
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") create();
                 }}
                 style={input}
@@ -209,21 +210,29 @@ export function NewProjectDialog({
               <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={input} />
             </label>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <label style={{ fontSize: 12.5 }}>
-                <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>코드 <small>(선택)</small></span>
-                <input value={code} placeholder="예: EQ-2026-014" onChange={(e) => setCode(e.target.value)} style={input} />
-              </label>
-              <label style={{ fontSize: 12.5 }}>
-                <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>담당자(PM) <small>(선택)</small></span>
-                <input value={owner} placeholder="예: 김OO" onChange={(e) => setOwner(e.target.value)} style={input} />
-              </label>
-            </div>
-
-            <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
-              <input type="checkbox" checked={withHolidays} onChange={(e) => setWithHolidays(e.target.checked)} />
-              한국 공휴일 {KR_HOLIDAY_YEARS.join("·")} 넣기 <small style={{ color: T.ink3 }}>(주5일 · 점검 탭에서 고칩니다)</small>
-            </label>
+            {/* 고를 것은 이름·착수일·템플릿 셋 — 나머지는 기본값으로 두고 접는다(2026-11-27 검토안 16번).
+                접은 줄에 지금 값이 보여서 무엇이 들어가는지 모르고 만들 일은 없다. */}
+            <details style={{ fontSize: 12.5, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 8 }}>
+              <summary style={{ cursor: "pointer", color: T.ink2 }}>
+                더 보기 <small style={{ color: T.ink3 }}>코드·담당자 {code || owner ? "입력됨" : "비움"} · 공휴일 {withHolidays ? "넣음" : "안 넣음"}</small>
+              </summary>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <label style={{ fontSize: 12.5 }}>
+                    <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>코드 <small>(선택)</small></span>
+                    <input value={code} placeholder="예: EQ-2026-014" onChange={(e) => setCode(e.target.value)} style={input} />
+                  </label>
+                  <label style={{ fontSize: 12.5 }}>
+                    <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>담당자(PM) <small>(선택)</small></span>
+                    <input value={owner} placeholder="예: 김OO" onChange={(e) => setOwner(e.target.value)} style={input} />
+                  </label>
+                </div>
+                <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                  <input type="checkbox" checked={withHolidays} onChange={(e) => setWithHolidays(e.target.checked)} />
+                  한국 공휴일 {KR_HOLIDAY_YEARS.join("·")} 넣기 <small style={{ color: T.ink3 }}>(주5일 · 점검 탭에서 고칩니다)</small>
+                </label>
+              </div>
+            </details>
 
             {selected && (
               <div style={{ fontSize: 12, color: T.ink2, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 10 }}>
@@ -256,8 +265,8 @@ export function NewProjectDialog({
             disabled={!trimmed}
             style={{
               ...ghost,
-              background: trimmed ? "#2B5FA8" : T.ruleSoft,
-              borderColor: trimmed ? "#2B5FA8" : T.rule,
+              background: trimmed ? T.act : T.ruleSoft,
+              borderColor: trimmed ? T.act : T.rule,
               color: trimmed ? "#fff" : T.ink3,
               fontWeight: 600,
               cursor: trimmed ? "pointer" : "not-allowed",
@@ -273,8 +282,8 @@ export function NewProjectDialog({
 
 const card = (active: boolean): React.CSSProperties => ({
   textAlign: "left",
-  border: `1px solid ${active ? "#2B5FA8" : T.rule}`,
-  boxShadow: active ? "inset 0 0 0 1px #2B5FA8" : "none",
+  border: `1px solid ${active ? T.act : T.rule}`,
+  boxShadow: active ? `inset 0 0 0 1px ${T.act}` : "none",
   borderRadius: 7,
   background: T.surface,
   padding: "12px 14px",

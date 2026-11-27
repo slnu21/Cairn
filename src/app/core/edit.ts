@@ -81,6 +81,78 @@ export function addActivity(doc: CairnDoc, input: NewActivityInput): { doc: Cair
   };
 }
 
+// ── 이어 넣기 ────────────────────────────────────────────────────────────────
+
+/** 이어 넣기의 한 줄. 이름이 빈 줄은 없는 줄로 친다 — 마지막 빈 줄은 "다음을 쓸 자리"다. */
+export interface ChainRow {
+  name: string;
+  duration?: number;
+  basis?: DurationBasis;
+  /** 바로 위 줄과 **나란히** 시작한다(같은 선행). 첫 줄에서는 뜻이 없어 무시한다. */
+  parallel?: boolean;
+}
+
+/** 기준 활동(이어 붙이는 자리)을 가리키는 선행 번호. */
+export const CHAIN_ANCHOR = -1;
+
+/**
+ * 줄마다 선행이 될 줄 번호. 문법 없이 Enter 로 쌓은 순서를 연결로 바꾸는 규칙은 여기 하나다 —
+ * 화면의 미리보기와 실제 적용이 같은 답을 써야 "보인 대로 만들어진다".
+ *
+ * - 보통 줄: 바로 위 **묶음** 전체가 끝나야 시작한다(나란히 갈라진 줄이 있으면 모두).
+ * - 나란히 줄: 위 줄과 같은 선행을 갖는다.
+ * - 첫 묶음의 선행은 기준 활동(`CHAIN_ANCHOR`) — 기준이 없으면 선행 없음.
+ */
+export function chainPredecessors(rows: readonly Pick<ChainRow, "parallel">[], hasAnchor: boolean): number[][] {
+  let group: number[] = hasAnchor ? [CHAIN_ANCHOR] : [];
+  let base: number[] = [];
+  return rows.map((row, i) => {
+    const parallel = Boolean(row.parallel) && i > 0;
+    const preds = parallel ? [...base] : [...group];
+    if (parallel) group.push(i);
+    else {
+      base = group;
+      group = [i];
+    }
+    return preds;
+  });
+}
+
+/**
+ * 여러 활동을 한 번에 만들고 잇는다. **한 번의 편집**이라 되돌리기 한 번에 통째로 돌아간다.
+ * 규칙은 `addActivity`·`addLink` 를 그대로 지난다 — 이름 빈칸, 없는 단계, 순환은 거기서 막힌다.
+ */
+export function addChain(
+  doc: CairnDoc,
+  input: { phaseId: string; after?: string; rows: readonly ChainRow[] },
+): { doc: CairnDoc; ids: string[] } {
+  const rows = input.rows.filter((r) => r.name.trim());
+  if (rows.length === 0) throw new DecisionError("넣을 활동이 없다 — 이름을 한 줄 이상 적으세요");
+  if (input.after !== undefined && !doc.activities.some((a) => a.id === input.after)) {
+    throw new DecisionError(`활동을 찾을 수 없다: ${input.after}`);
+  }
+  for (const r of rows) {
+    if (r.duration !== undefined && (!Number.isInteger(r.duration) || r.duration < 0)) {
+      throw new DecisionError(`기간은 0 이상의 정수여야 한다: ${r.name} ${r.duration}`);
+    }
+  }
+
+  let next = doc;
+  const ids: string[] = [];
+  for (const r of rows) {
+    const made = addActivity(next, { phaseId: input.phaseId, name: r.name, duration: r.duration, basis: r.basis });
+    next = made.doc;
+    ids.push(made.id);
+  }
+  const preds = chainPredecessors(rows, input.after !== undefined);
+  preds.forEach((list, i) => {
+    for (const p of list) {
+      next = addLink(next, { from: p === CHAIN_ANCHOR ? input.after! : ids[p], to: ids[i] });
+    }
+  });
+  return { doc: next, ids };
+}
+
 /**
  * 채택 여부·사유는 받지 않는다 — 그건 `decisions.setAdoption` 의 일이다.
  * 종류(`kind`)도 여기가 아니라 `setActivityKind` 다 — 게이트 레코드가 같이 따라와야 한다.
