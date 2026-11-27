@@ -401,6 +401,7 @@ export function FlowMap(props: FlowMapProps) {
             position: "sticky",
             left: 0,
             zIndex: 3,
+            userSelect: "none",
             flex: `0 0 ${GUTTER_WIDTH}px`,
             width: GUTTER_WIDTH,
             background: T.surface,
@@ -474,14 +475,16 @@ export function FlowMap(props: FlowMapProps) {
           height={svgHeight}
           role="img"
           aria-label={FLOW_MAP_LABEL}
-          style={{ display: "block", font: FONT, cursor: panning ? "grabbing" : connectMode ? "crosshair" : "grab", touchAction: "none" }}
+          style={{ display: "block", font: FONT, cursor: panning ? "grabbing" : connectMode ? "crosshair" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
           onPointerDown={(e) => {
             // 배경을 잡으면 화면을 민다(왼쪽·가운데 단추). 활동·⊕·게이트 위에서는 각자의 일을 한다
             if ((e.button !== 0 && e.button !== 1) || wire) return;
             if ((e.target as Element).closest('[role="button"], [data-gate]')) return;
             const el = scrollRef.current;
             if (!el) return;
-            if (e.button === 1) e.preventDefault(); // 가운데 단추의 자동 스크롤을 막는다
+            // 끄는 동안 글자가 선택(파랗게 블록)되지 않게, 가운데 단추의 자동 스크롤도 막는다
+            e.preventDefault();
+            window.getSelection()?.removeAllRanges();
             try {
               (e.currentTarget as Element).setPointerCapture(e.pointerId);
             } catch {
