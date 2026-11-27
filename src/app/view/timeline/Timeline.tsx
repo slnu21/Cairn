@@ -191,8 +191,8 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
             borderRadius: 6,
             fontSize: 12,
             lineHeight: 1.5,
-            background: preview.newlyOverdue.length > 0 ? "#FCF3F1" : T.surfaceAlt,
-            border: `1px solid ${preview.newlyOverdue.length > 0 ? "#E8C9C4" : T.rule}`,
+            background: preview.newlyOverdue.length > 0 ? T.criticalBg : T.surfaceAlt,
+            border: `1px solid ${preview.newlyOverdue.length > 0 ? T.criticalLine : T.rule}`,
             color: preview.newlyOverdue.length > 0 ? T.critical : T.ink2,
             pointerEvents: "none",
           }}
@@ -269,7 +269,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
               height: ROW,
               borderBottom: `1px solid ${T.ruleFaint}`,
               cursor: "pointer",
-              background: dragging ? "#EEF4FC" : moved ? "#FBF7F1" : selected ? "#F4F8FD" : undefined,
+              background: dragging ? T.actBg : moved ? "#FBF7F1" : selected ? T.actBg : undefined,
             }}
           >
             <div
@@ -286,7 +286,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
-                background: selected ? "#F4F8FD" : T.surface,
+                background: selected ? T.actBg : T.surface,
                 borderRight: `1px solid ${T.rule}`,
               }}
               title={activity.name}

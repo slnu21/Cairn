@@ -49,8 +49,8 @@ export function TemplateSyncBanner({ doc, templates, apply, choice }: TemplateSy
       role="status"
       style={{
         margin: "0 0 12px",
-        border: `1px solid ${empty ? T.rule : "#E8C9C4"}`,
-        background: empty ? T.surface : "#FCF6F5",
+        border: `1px solid ${empty ? T.rule : T.criticalLine}`,
+        background: empty ? T.surface : T.criticalBg,
         borderRadius: 7,
         fontSize: 12.5,
       }}
@@ -89,7 +89,7 @@ export function TemplateSyncBanner({ doc, templates, apply, choice }: TemplateSy
         <ul style={{ listStyle: "none", margin: 0, padding: "0 14px 10px", borderTop: `1px solid ${T.ruleFaint}` }}>
           {diff.added.map((item) => (
             <li key={`a-${item.id}`} style={row}>
-              <span style={tag("#2E7D51")}>추가</span>
+              <span style={tag(T.ok)}>추가</span>
               <span style={{ flex: 1 }}>
                 <b style={{ color: T.ink }}>{item.name}</b> · {phaseName(item.phaseId)} · {REQUIREMENT_LABEL[item.requirement]}
                 {item.condition && <span style={{ color: T.ink3 }}> — {item.condition}</span>}
@@ -102,7 +102,7 @@ export function TemplateSyncBanner({ doc, templates, apply, choice }: TemplateSy
           ))}
           {diff.changed.map((change) => (
             <li key={`c-${change.id}`} style={row}>
-              <span style={tag("#B5761E")}>변경</span>
+              <span style={tag(T.warn)}>변경</span>
               <span style={{ flex: 1 }}>
                 <b style={{ color: T.ink }}>{change.before.name}</b>
                 <span style={{ color: T.ink2 }}> — {describeChange(change, phaseName)}</span>

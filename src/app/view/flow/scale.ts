@@ -89,3 +89,41 @@ export function weekTicks(scale: TimeScale): number[] {
   for (let d = 0; d <= days; d += 7) out.push(d * scale.pxPerDay);
   return out;
 }
+
+// ── 휠 확대 ─────────────────────────────────────────────────────────────────
+
+/** 휠 확대의 한계. 너무 작으면 노드가 겹쳐 읽을 수 없고, 너무 크면 하루가 화면을 넘는다. */
+export const MIN_PX_PER_DAY = 2;
+export const MAX_PX_PER_DAY = 32;
+/** 휠 한 칸(deltaY 100)에 약 16% — 트랙패드의 잘게 쪼갠 delta 도 같은 비율로 쌓인다. */
+const WHEEL_RATE = 0.0015;
+
+/** Ctrl+휠 한 번 뒤의 배율. 위로 굴리면(deltaY < 0) 확대. 한계 밖으로 나가지 않는다. */
+export function wheelZoom(pxPerDay: number, deltaY: number): number {
+  const next = pxPerDay * Math.exp(-deltaY * WHEEL_RATE);
+  return Math.round(Math.min(MAX_PX_PER_DAY, Math.max(MIN_PX_PER_DAY, next)) * 100) / 100;
+}
+
+/**
+ * 배율이 바뀐 뒤의 가로 스크롤 위치. **포인터 아래의 날짜가 그 자리에 머문다** — 지도 앱처럼.
+ *
+ * `pointerX` 는 스크롤 상자 왼쪽 끝에서 잰 포인터 위치, `offset` 은 그림이 시작되기 전의 폭(단계 거터).
+ * 그림의 x 는 날짜에 배율을 곱한 값이라 배율 비만큼 늘이면 된다.
+ */
+export function anchorScroll(
+  scrollLeft: number,
+  pointerX: number,
+  offset: number,
+  fromPx: number,
+  toPx: number,
+): number {
+  // 포인터가 거터(단계 이름) 위면 그림의 왼쪽 끝을 기준으로 삼는다
+  const px = Math.max(pointerX, offset);
+  const contentX = scrollLeft + px - offset;
+  return Math.max(0, (contentX * toPx) / fromPx + offset - px);
+}
+
+/** 미리 정한 단계(월·주·일) 중 지금 배율과 같은 것. 휠로 바꿨으면 없다. */
+export function presetFor(pxPerDay: number): ZoomLevel | undefined {
+  return ZOOM_LEVELS.find((z) => z.pxPerDay === pxPerDay);
+}

@@ -57,7 +57,7 @@ test("CSP 아래서도 엑셀용 CSV 가 내려받아진다", async ({ page }) =
   await page.evaluate(() => {
     delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
   });
-  await page.getByRole("button", { name: /파일/ }).click();
+  await page.getByRole("button", { name: "파일 메뉴" }).click();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: /엑셀용 표/ }).click()]);
   const csv = await readFile((await download.path())!, "utf8");
   expect(csv.charCodeAt(0)).toBe(0xfeff);

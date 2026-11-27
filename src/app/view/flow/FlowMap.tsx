@@ -8,17 +8,18 @@
  * `core/preview.previewMove` 가 계산하고, 여기서는 좌표 변환과 그리기만 한다.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
+import { addLink } from "../../core/edit";
 import { ADOPTION_LABEL, BASIS_LABEL, TERM } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
 import { ARROW_LENGTH, edgeRoute } from "./edgePath";
 import { layoutFlow, MIN_NODE_WIDTH, NODE_HEIGHT, ROW_HEIGHT, type NodeBox } from "./layout";
-import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
+import { anchorScroll, createScale, monthTicks, padDomain, weekTicks, wheelZoom } from "./scale";
 import { clipText } from "./text";
 
 export interface FlowMapProps {
@@ -32,6 +33,14 @@ export interface FlowMapProps {
   criticalOnly: boolean;
   /** 주지 않으면 읽기 전용이다 — 노드를 끌 수 없다. */
   onChange?: (next: CairnDoc, mergeKey?: string) => void;
+  /** Ctrl+휠 확대·축소. 주지 않으면 휠은 그냥 스크롤이다. */
+  onZoom?: (pxPerDay: number) => void;
+  /** 선택한 활동의 ⊕ 를 눌렀다 — 그 뒤에 이어 넣기. */
+  onStartChain?: (id: string) => void;
+  /** 잇기 모드(C). 켜져 있으면 노드를 차례로 눌러 잇는다 — 끌기는 멈춘다. */
+  connectMode?: boolean;
+  /** 잇기에 실패했을 때(순환·이미 이어짐) 이유를 알린다. */
+  onError?: (message: string) => void;
 }
 
 /** 이만큼 움직이기 전에는 끌기가 아니라 클릭으로 본다. */
@@ -61,10 +70,90 @@ const GATE_LANE = 46;
 export const FLOW_MAP_LABEL = `프로젝트 ${TERM.flowMap}`;
 
 export function FlowMap(props: FlowMapProps) {
-  const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly, onChange } = props;
+  const { doc, result, pxPerDay, today, selectedId, onSelect, showUndecided, criticalOnly, onChange, onZoom, onStartChain, connectMode = false, onError } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  /** ⊕ 를 끌고 있는 동안 선 끝(그림 좌표). */
+  const [wire, setWire] = useState<{ from: string; x: number; y: number; target: string | null } | null>(null);
+  /** 잇기 모드에서 다음 연결이 출발할 활동. */
+  const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  /** 스크롤 상자의 보이는 크기 — 축소해도 띠가 빈 곳 없이 끝까지 가게 그림을 그만큼 늘린다. */
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
+  /** 배경 끌기(손으로 밀기). 다시 그리지 않으려고 ref 에 둔다. */
+  const pan = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setViewSize((v) => (v.w === el.clientWidth && v.h === el.clientHeight ? v : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /** 휠 확대 뒤 맞출 스크롤 — 다시 그린 다음에 적용해야 새 폭이 있다. */
+  const pendingScroll = useRef<number | null>(null);
+  const zoomRef = useRef({ pxPerDay, onZoom });
+  zoomRef.current = { pxPerDay, onZoom };
+
+  // Ctrl+휠 = 확대·축소(트랙패드 핀치도 ctrlKey 로 온다). 포인터 아래 날짜가 제자리에 머문다.
+  // React 의 onWheel 은 passive 라 브라우저 확대를 막지 못한다 — 직접 단다.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const { pxPerDay: current, onZoom: zoom } = zoomRef.current;
+      if (!e.ctrlKey || !zoom) return;
+      e.preventDefault();
+      const next = wheelZoom(current, e.deltaY);
+      if (next === current) return;
+      const pointerX = e.clientX - el.getBoundingClientRect().left;
+      pendingScroll.current = anchorScroll(el.scrollLeft, pointerX, GUTTER_WIDTH, current, next);
+      zoom(next);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (pendingScroll.current === null || !scrollRef.current) return;
+    scrollRef.current.scrollLeft = pendingScroll.current;
+    pendingScroll.current = null;
+  }, [pxPerDay]);
+
+  useEffect(() => {
+    if (!connectMode) setConnectFrom(null);
+    else setConnectFrom((f) => f ?? selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectMode]);
+
+  /** 잇는다 — 규칙(순환·중복)은 `core/edit.addLink`. 실패하면 이유를 알린다. */
+  const link = (from: string, to: string): boolean => {
+    if (!onChange || from === to) return false;
+    try {
+      onChange(addLink(doc, { from, to }));
+      return true;
+    } catch (e) {
+      onError?.((e as Error).message);
+      return false;
+    }
+  };
+
+  /** 잇기 모드에서 노드를 눌렀다. 보통 클릭은 이어 가고, Shift+클릭은 출발점을 그대로 두고 갈라진다. */
+  const connectClick = (id: string, shift: boolean) => {
+    if (!connectFrom) {
+      setConnectFrom(id);
+      onSelect(id);
+      return;
+    }
+    if (connectFrom === id) return;
+    const ok = link(connectFrom, id);
+    if (ok && !shift) setConnectFrom(id);
+    onSelect(shift ? connectFrom : id);
+  };
 
   const view = useMemo(() => {
     const domain = padDomain(result.projectStart, result.projectFinish);
@@ -146,7 +235,7 @@ export function FlowMap(props: FlowMapProps) {
 
   const dragHandlers = (id: string, mode: "move" | "resize", anchor: PlainDate) => ({
     onPointerDown: (e: React.PointerEvent) => {
-      if (!onChange || e.button !== 0) return;
+      if (!onChange || e.button !== 0 || connectMode) return;
       e.preventDefault();
       e.stopPropagation();
       try {
@@ -179,6 +268,24 @@ export function FlowMap(props: FlowMapProps) {
     scrolled.current = true;
   }, [scale, today]);
 
+  // 고른 활동이 화면 밖이면 보이는 곳으로 — 이어 넣은 활동은 대개 오른쪽 끝에 생긴다
+  useEffect(() => {
+    const el = scrollRef.current;
+    const node = selectedId ? layout.nodes[selectedId] : undefined;
+    if (!el || !node) return;
+    // 조금이라도 보이면 그대로 둔다 — 눌러서 고른 활동이 스크롤로 튀면 성가시다
+    const left = node.x + GUTTER_WIDTH;
+    const right = left + node.w;
+    if (right < el.scrollLeft + GUTTER_WIDTH || left > el.scrollLeft + el.clientWidth - 40) {
+      el.scrollTo({ left: Math.max(0, left - GUTTER_WIDTH - 120), behavior: "smooth" });
+    }
+    const top = node.y;
+    if (top + node.h < el.scrollTop || top > el.scrollTop + el.clientHeight - 20) {
+      el.scrollTo({ top: Math.max(0, top - 120), behavior: "smooth" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
   const related = useMemo(() => {
     if (!selectedId) return null;
     const set = new Set([selectedId]);
@@ -191,11 +298,27 @@ export function FlowMap(props: FlowMapProps) {
 
   const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
   const activityById = new Map(doc.activities.map((a) => [a.id, a]));
-  const svgWidth = scale.width + 40;
-  const svgHeight = layout.height + 16;
+  // 그림은 적어도 보이는 칸만큼 — 남는 가로는 띠를 늘리고, 남는 세로는 마지막 단계 띠가 채운다
+  const svgWidth = Math.max(scale.width + 40, viewSize.w - GUTTER_WIDTH);
+  const svgHeight = Math.max(layout.height + 16, viewSize.h);
+  const bottom = svgHeight;
+  const bands = layout.bands.map((b, i) =>
+    i === layout.bands.length - 1 ? { ...b, h: b.h + Math.max(0, svgHeight - (b.y + b.h)) } : b,
+  );
   const todayX = scale.x(today);
 
   const nodeOpacity = (id: string) => (related && !related.has(id) ? 0.62 : 1);
+
+  /** ⊕ 끌기 — 놓은 자리의 노드에 잇는다. 노드는 `data-activity-id` 로 찾는다. */
+  const svgPoint = (e: React.PointerEvent) => {
+    const box = (e.currentTarget as Element).closest("svg")!.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
+  };
+  const targetAt = (e: React.PointerEvent): string | null => {
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-activity-id]");
+    return hit?.getAttribute("data-activity-id") ?? null;
+  };
+  const selectedNode = selectedId ? shown[selectedId] : undefined;
 
   return (
     <div
@@ -219,8 +342,8 @@ export function FlowMap(props: FlowMapProps) {
             borderRadius: 6,
             fontSize: 12,
             lineHeight: 1.5,
-            background: preview.newlyOverdue.length > 0 ? "#FCF3F1" : T.surfaceAlt,
-            border: `1px solid ${preview.newlyOverdue.length > 0 ? "#E8C9C4" : T.rule}`,
+            background: preview.newlyOverdue.length > 0 ? T.criticalBg : T.surfaceAlt,
+            border: `1px solid ${preview.newlyOverdue.length > 0 ? T.criticalLine : T.rule}`,
             color: preview.newlyOverdue.length > 0 ? T.critical : T.ink2,
             boxShadow: "0 2px 6px rgba(17,26,35,0.10)",
             pointerEvents: "none",
@@ -238,6 +361,39 @@ export function FlowMap(props: FlowMapProps) {
         </div>
       )}
 
+      {connectMode && (
+        <div
+          aria-live="polite"
+          style={{
+            position: "sticky",
+            top: 6,
+            left: 6,
+            zIndex: 8,
+            width: "fit-content",
+            maxWidth: "calc(100% - 12px)",
+            margin: "6px 0 -34px 6px",
+            padding: "6px 11px",
+            borderRadius: 6,
+            fontSize: 12,
+            background: T.act,
+            color: T.onStrong,
+            boxShadow: "0 2px 6px rgba(17,26,35,0.15)",
+            pointerEvents: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <b>잇기 모드</b> —{" "}
+          {connectFrom ? (
+            <>
+              <b>{activityById.get(connectFrom)?.name}</b> 다음에 올 활동을 누르세요 · Shift+클릭 나란히
+            </>
+          ) : (
+            "첫 활동을 누르세요"
+          )}{" "}
+          · Esc 끝
+        </div>
+      )}
+
       <div style={{ display: "flex", minWidth: "min-content" }}>
         {/* 단계 거터 — 가로로 스크롤해도 남아 있어야 한다 */}
         <div
@@ -245,6 +401,7 @@ export function FlowMap(props: FlowMapProps) {
             position: "sticky",
             left: 0,
             zIndex: 3,
+            userSelect: "none",
             flex: `0 0 ${GUTTER_WIDTH}px`,
             width: GUTTER_WIDTH,
             background: T.surface,
@@ -265,7 +422,7 @@ export function FlowMap(props: FlowMapProps) {
           >
             게이트
           </div>
-          {layout.bands.map((band) => {
+          {bands.map((band) => {
             const phase = doc.phases.find((p) => p.id === band.phaseId)!;
             const inPhase = doc.activities.filter(
               (a) => a.phaseId === phase.id && a.adoption === "adopted",
@@ -279,6 +436,7 @@ export function FlowMap(props: FlowMapProps) {
                   padding: "12px 12px 0",
                   position: "relative",
                   borderBottom: `1px solid ${T.ruleFaint}`,
+                  background: `color-mix(in srgb, ${phase.color} 6%, ${T.surface})`,
                 }}
               >
                 <div
@@ -287,11 +445,11 @@ export function FlowMap(props: FlowMapProps) {
                     left: 0,
                     top: 0,
                     bottom: 0,
-                    width: 3,
+                    width: 4,
                     background: phase.color,
                   }}
                 />
-                <div style={{ fontWeight: 600, fontSize: 12.5, letterSpacing: "-0.01em" }}>
+                <div style={{ display: "inline-block", fontWeight: 700, fontSize: 11.5, letterSpacing: "-0.01em", color: "#fff", background: phase.color, borderRadius: 999, padding: "1px 9px", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {phase.name}
                 </div>
                 <div style={{ marginTop: 6, height: 3, background: T.ruleSoft, borderRadius: 2 }}>
@@ -317,7 +475,60 @@ export function FlowMap(props: FlowMapProps) {
           height={svgHeight}
           role="img"
           aria-label={FLOW_MAP_LABEL}
-          style={{ display: "block", font: FONT }}
+          style={{ display: "block", font: FONT, cursor: panning ? "grabbing" : connectMode ? "crosshair" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+          onPointerDown={(e) => {
+            // 배경을 잡으면 화면을 민다(왼쪽·가운데 단추). 활동·⊕·게이트 위에서는 각자의 일을 한다
+            if ((e.button !== 0 && e.button !== 1) || wire) return;
+            if ((e.target as Element).closest('[role="button"], [data-gate]')) return;
+            const el = scrollRef.current;
+            if (!el) return;
+            // 끄는 동안 글자가 선택(파랗게 블록)되지 않게, 가운데 단추의 자동 스크롤도 막는다
+            e.preventDefault();
+            window.getSelection()?.removeAllRanges();
+            try {
+              (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            } catch {
+              /* 캡처는 편의 */
+            }
+            pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+          }}
+          onPointerMove={(e) => {
+            const p0 = pan.current;
+            if (p0 && p0.id === e.pointerId) {
+              const dx = e.clientX - p0.x;
+              const dy = e.clientY - p0.y;
+              if (!p0.moved && Math.hypot(dx, dy) < 4) return;
+              if (!p0.moved) {
+                p0.moved = true;
+                setPanning(true);
+              }
+              const el = scrollRef.current!;
+              el.scrollLeft = p0.left - dx;
+              el.scrollTop = p0.top - dy;
+              return;
+            }
+            if (!wire) return;
+            const p = svgPoint(e);
+            setWire({ ...wire, ...p, target: targetAt(e) });
+          }}
+          onPointerUp={(e) => {
+            const p0 = pan.current;
+            if (p0 && p0.id === e.pointerId) {
+              pan.current = null;
+              setPanning(false);
+              // 끌지 않고 배경만 눌렀으면 선택을 푼다 — 예전 빈 곳 클릭과 같다
+              if (!p0.moved && !connectMode) onSelect(null);
+              return;
+            }
+            if (!wire) return;
+            const target = targetAt(e);
+            if (target && target !== wire.from) link(wire.from, target);
+            setWire(null);
+          }}
+          onPointerCancel={() => {
+            pan.current = null;
+            setPanning(false);
+          }}
         >
           <defs>
             {/* 화살촉은 선 두께와 무관하게 크기가 일정해야 하고(userSpaceOnUse),
@@ -349,16 +560,16 @@ export function FlowMap(props: FlowMapProps) {
           {monthTicks(scale).map((tick, i) => (
             <g key={tick.date}>
               {i % 2 === 0 && (
-                <rect x={tick.x} y={HEADER_HEIGHT} width={scale.pxPerDay * 31} height={layout.height} fill="#FBFCFD" />
+                <rect x={tick.x} y={HEADER_HEIGHT} width={scale.pxPerDay * 31} height={bottom} fill="#FBFCFD" />
               )}
-              <line x1={tick.x} y1={HEADER_HEIGHT - 12} x2={tick.x} y2={layout.height} stroke="#E0E6EB" />
+              <line x1={tick.x} y1={HEADER_HEIGHT - 12} x2={tick.x} y2={bottom} stroke="#E0E6EB" />
               <text x={tick.x + 8} y={24} fontSize={12} fontWeight={600} fill={T.ink2}>
                 {tick.label}
               </text>
             </g>
           ))}
           {weekTicks(scale).map((x) => (
-            <line key={x} x1={x} y1={HEADER_HEIGHT + GATE_LANE} x2={x} y2={layout.height} stroke="#F1F4F7" />
+            <line key={x} x1={x} y1={HEADER_HEIGHT + GATE_LANE} x2={x} y2={bottom} stroke="#F1F4F7" />
           ))}
 
           {/* 게이트 레인 — 다이아몬드에서 아래로 안내선이 내려가 어느 활동을 가로지르는지 보인다 */}
@@ -368,7 +579,7 @@ export function FlowMap(props: FlowMapProps) {
             const color = gate.passable ? T.ok : T.critical;
             const name = activityById.get(gate.activityId)?.name ?? gate.activityId;
             return (
-              <g key={gate.activityId} style={{ cursor: "pointer" }} onClick={() => onSelect(gate.activityId)}>
+              <g key={gate.activityId} data-gate style={{ cursor: "pointer" }} onClick={() => onSelect(gate.activityId)}>
                 <title>
                   {name} 게이트 · {gate.passable ? "조건 충족" : `조건 ${gate.met}/${gate.total}`}
                 </title>
@@ -376,7 +587,7 @@ export function FlowMap(props: FlowMapProps) {
                   x1={x}
                   y1={HEADER_HEIGHT + 30}
                   x2={x}
-                  y2={layout.height}
+                  y2={bottom}
                   stroke={color}
                   strokeWidth={1}
                   strokeDasharray="2 5"
@@ -402,21 +613,21 @@ export function FlowMap(props: FlowMapProps) {
             );
           })}
 
-          {/* 단계 띠 */}
-          {layout.bands.map((band) => (
+          {/* 단계 띠 — 그림 끝까지 */}
+          {bands.map((band) => (
             <g key={band.phaseId}>
               <rect
                 x={0}
                 y={band.y}
-                width={scale.width}
+                width={svgWidth}
                 height={band.h}
                 fill={phaseColor.get(band.phaseId)}
-                opacity={0.038}
+                opacity={0.06}
               />
               <line
                 x1={0}
                 y1={band.y + band.h}
-                x2={scale.width}
+                x2={svgWidth}
                 y2={band.y + band.h}
                 stroke={T.ruleSoft}
               />
@@ -425,7 +636,7 @@ export function FlowMap(props: FlowMapProps) {
           <line
             x1={0}
             y1={HEADER_HEIGHT + GATE_LANE}
-            x2={scale.width}
+            x2={svgWidth}
             y2={HEADER_HEIGHT + GATE_LANE}
             stroke={T.rule}
           />
@@ -474,18 +685,79 @@ export function FlowMap(props: FlowMapProps) {
                 handlers={dragHandlers(node.id, "move", result.byId[node.id].es)}
                 resizeHandlers={dragHandlers(node.id, "resize", (after ?? result.byId[node.id]).ef)}
                 resizing={drag?.moved === true && drag.id === node.id && drag.mode === "resize"}
-                onSelect={(id) => { if (!drag?.moved) onSelect(id); }}
+                onSelect={(id, shift) => {
+                  if (connectMode) connectClick(id, shift);
+                  else if (!drag?.moved) onSelect(id);
+                }}
                 name={activityById.get(node.id)?.name ?? node.id}
+                connectSource={connectMode && connectFrom === node.id}
+                wireTarget={wire?.target === node.id && wire.from !== node.id}
               />
             );
           })}
+
+          {/* ⊕ — 누르면 뒤에 이어 넣기, 끌어서 다른 활동에 놓으면 연결 */}
+          {selectedNode && onChange && !connectMode && !drag?.moved && (
+            <g
+              role="button"
+              aria-label="뒤에 이어 넣기 (끌면 연결)"
+              style={{ cursor: "pointer", touchAction: "none" }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                try {
+                  (e.currentTarget as Element).setPointerCapture(e.pointerId);
+                } catch {
+                  /* 캡처는 편의 */
+                }
+                const p = svgPoint(e);
+                setWire({ from: selectedNode.id, x: p.x, y: p.y, target: null });
+              }}
+              onPointerMove={(e) => {
+                if (!wire) return;
+                const p = svgPoint(e);
+                setWire({ ...wire, ...p, target: targetAt(e) });
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                if (!wire) return;
+                const p = svgPoint(e);
+                const moved = Math.hypot(p.x - (selectedNode.x + selectedNode.w + 12), p.y - (selectedNode.y + selectedNode.h / 2)) > 8;
+                const target = targetAt(e);
+                setWire(null);
+                if (!moved) onStartChain?.(selectedNode.id);
+                else if (target && target !== selectedNode.id) link(selectedNode.id, target);
+              }}
+            >
+              <title>누르면 뒤에 이어 넣기 · 끌어서 다른 활동에 놓으면 연결</title>
+              <circle cx={selectedNode.x + selectedNode.w + 12} cy={selectedNode.y + selectedNode.h / 2} r={10} fill={T.act} stroke={T.surface} strokeWidth={2} />
+              <path
+                d={`M${selectedNode.x + selectedNode.w + 7},${selectedNode.y + selectedNode.h / 2} h10 M${selectedNode.x + selectedNode.w + 12},${selectedNode.y + selectedNode.h / 2 - 5} v10`}
+                stroke={T.onStrong}
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            </g>
+          )}
+          {wire && shown[wire.from] && (
+            <line
+              x1={shown[wire.from].x + shown[wire.from].w + 12}
+              y1={shown[wire.from].y + shown[wire.from].h / 2}
+              x2={wire.x}
+              y2={wire.y}
+              stroke={T.act}
+              strokeWidth={1.8}
+              strokeDasharray="5 4"
+              pointerEvents="none"
+            />
+          )}
 
           {/* 오늘 */}
           <line
             x1={todayX}
             y1={HEADER_HEIGHT - 18}
             x2={todayX}
-            y2={layout.height}
+            y2={bottom}
             stroke={T.critical}
             strokeWidth={1.4}
             strokeDasharray="5 4"
@@ -519,7 +791,11 @@ interface NodeProps {
   handlers: PointerHandlers;
   resizeHandlers: PointerHandlers;
   resizing: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, shift: boolean) => void;
+  /** 잇기 모드에서 다음 연결이 출발할 활동. */
+  connectSource?: boolean;
+  /** ⊕ 를 끌어 이 노드 위에 있다. */
+  wireTarget?: boolean;
 }
 
 interface PointerHandlers {
@@ -547,6 +823,8 @@ function ActivityNode({
   resizeHandlers,
   resizing,
   onSelect,
+  connectSource = false,
+  wireTarget = false,
 }: NodeProps) {
   const activity = doc.activities.find((a) => a.id === node.id)!;
   const undecided = activity.adoption === "undecided";
@@ -561,14 +839,15 @@ function ActivityNode({
     <g
       tabIndex={0}
       role="button"
+      data-activity-id={node.id}
       aria-label={`${name} ${undecided ? ADOPTION_LABEL.undecided : `${s.es}부터 ${s.ef}까지`}`}
       style={{ cursor: draggable ? (dragging ? "grabbing" : "grab") : "pointer", opacity, touchAction: "none" }}
       {...handlers}
-      onClick={() => onSelect(node.id)}
+      onClick={(e) => onSelect(node.id, e.shiftKey)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelect(node.id);
+          onSelect(node.id, e.shiftKey);
         }
       }}
     >
@@ -604,16 +883,19 @@ function ActivityNode({
         />
       )}
 
+      {(selected || connectSource || wireTarget) && (
+        <rect x={node.x - 4} y={node.y - 4} width={node.w + 8} height={node.h + 8} rx={8} fill={T.actBg} stroke={T.act} strokeOpacity={0.4} />
+      )}
       <rect
         x={node.x}
         y={node.y}
         width={node.w}
         height={node.h}
         rx={5}
-        fill={T.surface}
-        stroke={overdue ? T.critical : undecided ? T.critical : dragging ? T.ink : selected ? "#2B5FA8" : T.rule}
-        strokeWidth={selected || dragging || overdue ? 2 : 1}
-        strokeDasharray={undecided ? "4 3" : undefined}
+        fill={undecided ? T.criticalBg : T.surface}
+        stroke={overdue ? T.critical : selected || connectSource || wireTarget ? T.act : undecided ? T.critical : dragging ? T.ink : T.rule}
+        strokeWidth={selected || dragging || overdue || connectSource || wireTarget ? 2 : undecided ? 1.3 : 1}
+        strokeDasharray={undecided && !selected ? "4 3" : undefined}
       />
       {activity.status === "done" && (
         <rect x={node.x} y={node.y} width={node.w} height={node.h} rx={5} fill={color} opacity={0.07} />

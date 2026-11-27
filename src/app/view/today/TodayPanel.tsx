@@ -23,7 +23,7 @@ export interface TodayPanelProps {
 const severityColor: Record<Severity, string> = {
   3: T.critical,
   2: T.warn,
-  1: "#2B5FA8",
+  1: T.calc,
 };
 
 const card: React.CSSProperties = {
@@ -163,8 +163,8 @@ export function TodayPanel({ doc, result, coverage, items, onSelect }: TodayPane
                       gap: 11,
                       alignItems: "center",
                       padding: "10px 12px",
-                      border: `1px solid ${passed ? T.ruleSoft : "#E8C9C4"}`,
-                      background: passed ? T.surface : "#FCF6F5",
+                      border: `1px solid ${passed ? T.ruleSoft : T.criticalLine}`,
+                      background: passed ? T.surface : T.criticalBg,
                       borderRadius: 6,
                       cursor: "pointer",
                     }}
