@@ -253,5 +253,23 @@ export function createBrowserAdapter(): FileAdapter {
         /* 사생활 보호 모드 등에서 막힌다. 편의 기능이므로 넘어간다 */
       }
     },
+
+    async launchFile() {
+      return null;
+    },
+
+    guardClose(wouldLose: () => boolean) {
+      const onBeforeUnload = (e: BeforeUnloadEvent) => {
+        if (!wouldLose()) return;
+        e.preventDefault();
+        e.returnValue = "";
+      };
+      window.addEventListener("beforeunload", onBeforeUnload);
+      return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    },
+
+    async closeWindow() {
+      /* 탭은 페이지가 닫을 수 없다 */
+    },
   };
 }

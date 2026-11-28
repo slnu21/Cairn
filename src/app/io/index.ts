@@ -38,4 +38,5 @@ export {
   toFileName,
   toTemplateFileName,
 } from "./serialize";
+export { leaveRisk, pickLaunchFile, type LaunchFile, type LeaveRisk } from "./lifecycle";
 export { pushRecent, removeRecent, RECENT_LIMIT, type RecentEntry } from "./recent";

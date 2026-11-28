@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "기본 권한 + 파일 열기·저장 대화상자. 앱이 직접 정의한 커맨드(read_text_file 등)는 여기에 적지 않는다.",
+  "description": "기본 권한 + 파일 열기·저장 대화상자 + 창 닫기(저장 안 한 문서를 물은 뒤 닫는다). 앱이 직접 정의한 커맨드(read_text_file 등)는 여기에 적지 않는다.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["core:default", "core:window:allow-destroy", "dialog:allow-open", "dialog:allow-save"]
 }

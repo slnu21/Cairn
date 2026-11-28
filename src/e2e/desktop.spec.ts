@@ -16,12 +16,15 @@
  */
 
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { exampleDoc } from "../app/core/example";
+import { todayLocal } from "../app/core/date";
+import { serializeDoc } from "../app/io/serialize";
 import { printed, watchPrint } from "./printProbe";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -240,5 +243,110 @@ test.describe("데스크톱 (Tauri 경계)", () => {
     expect(prints[0].text).toContain("A라인 비전검사기 도입");
     // 라벨은 버전마다 바뀔 수 있다(미결정 → 미정). 절 제목으로 점검 표가 실렸는지만 본다
     expect(prints[0].text).toContain("점검");
+  });
+});
+
+/**
+ * 창의 시작과 끝(v0.18). Store 판을 막던 두 가지다 — 둘 다 셸과 OS 사이의 일이라 브라우저 e2e 가 볼 수 없다.
+ * 1. 한 번도 저장하지 않은 문서는 창을 닫을 때 묻는다(전에는 조용히 사라졌다). 경로가 있으면 묻지 않고 저장하고 닫는다.
+ * 2. `.cairn` 을 실행 인자로 주면 그 파일이 열린다(탐색기 더블클릭·MSIX 파일 연결이 이 길로 온다).
+ *
+ * 창 닫기는 `taskkill`(강제 아님)로 보낸다 — 제목 표시줄의 ✕ 와 같은 `WM_CLOSE` 라 셸의 닫기 요청을 그대로 탄다.
+ * 앱마다 따로 띄운다(포트도 따로) — 앞 시험이 창을 닫아 버리기 때문이다.
+ */
+test.describe("데스크톱 — 창 닫기와 실행 인자", () => {
+  test.skip(EXE === null, "빌드된 Cairn.exe 가 없다 — `npm run tauri build` 뒤에 다시 돌릴 것");
+
+  interface Running {
+    app: ChildProcess;
+    browser: Browser;
+    page: Page;
+    exited: Promise<number | null>;
+  }
+  const running: Running[] = [];
+
+  async function launch(args: string[], port: number): Promise<Running> {
+    const app = spawn(EXE!, args, {
+      env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+      stdio: "ignore",
+    });
+    const exited = new Promise<number | null>((done) => app.once("exit", (code) => done(code)));
+    const deadline = Date.now() + 20_000;
+    let browser: Browser;
+    for (;;) {
+      try {
+        browser = await chromium.connectOverCDP(`http://localhost:${port}`);
+        break;
+      } catch (e) {
+        if (Date.now() > deadline) throw e;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    const page = browser.contexts()[0].pages()[0];
+    await page.waitForLoadState("domcontentloaded");
+    const run = { app, browser, page, exited };
+    running.push(run);
+    return run;
+  }
+
+  /** ✕ 를 누른 것과 같다. 창이 닫기를 막으면 프로세스는 그대로 남는다. */
+  function requestClose(run: Running) {
+    execFileSync("taskkill", ["/PID", String(run.app.pid)], { stdio: "ignore" });
+  }
+
+  async function exitsWithin(run: Running, ms: number): Promise<boolean> {
+    return Promise.race([run.exited.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+  }
+
+  test.afterEach(async () => {
+    for (const run of running.splice(0)) {
+      await run.browser.close().catch(() => {});
+      if (run.app.exitCode === null) run.app.kill();
+    }
+  });
+
+  test("저장하지 않은 문서는 닫을 때 묻고, 취소하면 남고, 버리면 닫힌다", async () => {
+    const run = await launch([], 9334);
+    const { page } = run;
+    await page.getByRole("tab", { name: /계획/ }).click();
+    await page.getByRole("button", { name: "+ 활동 추가" }).click(); // 예시를 고쳤다 — 저장할 곳이 없다
+
+    requestClose(run);
+    const dialog = page.getByRole("alertdialog", { name: "닫기 전에" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("저장한 적이 없습니다");
+    expect(await exitsWithin(run, 1000), "묻는 동안 창이 닫혔다").toBe(false);
+
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toBeHidden();
+    expect(run.app.exitCode, "취소했는데 닫혔다").toBeNull();
+
+    requestClose(run);
+    await dialog.getByRole("button", { name: "저장하지 않고 닫기" }).click();
+    expect(await exitsWithin(run, 10_000), "버리고 닫기를 눌렀는데 창이 남았다").toBe(true);
+  });
+
+  test("실행 인자로 준 .cairn 이 열리고, 고친 뒤 닫으면 묻지 않고 저장하고 닫힌다", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cairn-e2e-launch-"));
+    const file = join(dir, "실행 인자 확인.cairn");
+    const base = exampleDoc(todayLocal());
+    const doc = { ...base, project: { ...base.project, name: "실행 인자로 연 프로젝트" } };
+    writeFileSync(file, serializeDoc(doc), "utf8");
+    try {
+      const run = await launch([file], 9335);
+      const { page } = run;
+      await expect(page.getByRole("textbox", { name: "프로젝트 이름" })).toHaveValue("실행 인자로 연 프로젝트");
+
+      await page.getByRole("tab", { name: /계획/ }).click();
+      await page.getByRole("button", { name: "+ 활동 추가" }).click();
+      // 자동 저장(2초)을 기다리지 않고 바로 닫는다 — 그 2초 사이의 편집이 사라지면 안 된다
+      requestClose(run);
+      expect(await exitsWithin(run, 10_000), "경로가 있는 문서인데 닫히지 않았다(물었거나 막혔다)").toBe(true);
+
+      const saved = JSON.parse(readFileSync(file, "utf8")) as { activities: unknown[] };
+      expect(saved.activities.length, "닫기 직전의 편집이 저장되지 않았다").toBe(doc.activities.length + 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

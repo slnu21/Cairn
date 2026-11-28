@@ -1,6 +1,7 @@
 /** 데스크톱 구현. 대화상자는 플러그인, 읽기·쓰기는 셸이 노출한 커맨드. */
 
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 
 import {
@@ -13,6 +14,7 @@ import {
   type SaveTarget,
 } from "./FileAdapter";
 import { APP_DATA } from "./FileAdapter";
+import { pickLaunchFile } from "./lifecycle";
 import { parseRecent, serializeRecent, type RecentEntry } from "./recent";
 
 function baseName(path: string): string {
@@ -139,6 +141,39 @@ export function createTauriAdapter(): FileAdapter {
       } catch {
         /* 조용히 넘어간다 — 편의 기능이다 */
       }
+    },
+
+    async launchFile() {
+      try {
+        return pickLaunchFile(await invoke<string[]>("launch_args"));
+      } catch {
+        return null;
+      }
+    },
+
+    guardClose(wouldLose: () => boolean, onBlocked: () => void) {
+      // 닫기 요청을 듣는 쪽이 있으면 Tauri 는 창을 바로 닫지 않고 기다린다. 막지 않으면 api 가 `destroy()` 한다
+      // (권한 `core:window:allow-destroy`).
+      let unlisten: (() => void) | null = null;
+      let disposed = false;
+      void getCurrentWindow()
+        .onCloseRequested((event) => {
+          if (!wouldLose()) return;
+          event.preventDefault();
+          onBlocked();
+        })
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        });
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    },
+
+    async closeWindow() {
+      await getCurrentWindow().destroy();
     },
   };
 }

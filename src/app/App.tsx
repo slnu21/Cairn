@@ -53,12 +53,13 @@ import {
   toFileName,
   toTemplateFileName,
   upsertTemplate,
-  isTauriRuntime,
+  leaveRisk,
   type DashboardSources,
   type OpenedBatch,
   type RecentEntry,
 } from "./io";
 import { DashboardPanel } from "./view/dashboard/DashboardPanel";
+import { CloseDialog } from "./view/dialogs/CloseDialog";
 import { NewProjectDialog } from "./view/dialogs/NewProjectDialog";
 import { SaveTemplateDialog } from "./view/dialogs/SaveTemplateDialog";
 import { DraftInput } from "./view/DraftInput";
@@ -292,17 +293,18 @@ export function App() {
     }
   }, [adapter, path, dirty, name]);
 
+  /** 저장했으면 `true`. 취소·실패·바깥 변경으로 멈췄으면 `false` — 닫기 전 저장이 이 값을 본다. */
   const doSave = useCallback(
-    async (asNew: boolean) => {
-      if (busy.current) return;
+    async (asNew: boolean): Promise<boolean> => {
+      if (busy.current) return false;
       busy.current = true;
       try {
         // 바깥이 바뀌었으면 덮어쓰지 않는다 — 묻는 띠가 뜨고, 사람이 고르면 그때 쓴다
-        if (!asNew && (await checkExternal())) return;
+        if (!asNew && (await checkExternal())) return false;
         const suggested = toFileName(doc.project.name);
         const text = serializeDoc(doc);
         const saved = await adapter.save({ path: asNew ? null : path, suggestedName: suggested }, text);
-        if (!saved) return;
+        if (!saved) return false;
         diskText.current = text;
         setExternal(null);
         setPath(saved);
@@ -311,8 +313,10 @@ export function App() {
         setDirty(false);
         setNote({ kind: "ok", text: `${fileName} 에 저장했다` });
         await remember(saved, fileName);
+        return true;
       } catch (e) {
         setNote({ kind: "bad", text: (e as Error).message });
+        return false;
       } finally {
         busy.current = false;
       }
@@ -328,17 +332,64 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dirty, path, doc, doSave, external]);
 
-  // 브라우저에서는 저장하지 않은 문서가 탭을 닫거나 새로고침하면 그대로 사라진다 — 떠나기 전에 묻는다.
-  // 데스크톱은 경로가 생기면 자동 저장이 돌고, 창 닫기는 셸이 다룬다.
+  // ── 닫기 ────────────────────────────────────────────────────────────────
+  // 닫으면 잃는 것이 있는지는 `io/lifecycle.leaveRisk` 하나가 정한다 — 브라우저(탭 닫기)와 데스크톱(창 닫기)이
+  // 같은 판정을 읽는다. v0.17 까지 데스크톱은 이 처리가 없어 한 번도 저장하지 않은 새 프로젝트가 창을 닫으면
+  // 조용히 사라졌다. 듣는 쪽은 한 번만 건다 — 상태는 ref 로 읽는다.
+  const [closing, setClosing] = useState<"unsaved" | "conflict" | null>(null);
+  const leaveState = useRef({ dirty, path, conflict: false });
+  leaveState.current = { dirty, path, conflict: external !== null };
+  const onCloseBlocked = useRef<() => Promise<void>>(async () => {});
+  onCloseBlocked.current = async () => {
+    const state = leaveState.current;
+    // 경로가 있는 문서는 자동 저장 2초를 못 기다렸을 뿐이다 — 묻지 않고 저장하고 닫는다
+    if (leaveRisk(state) === "flush" && (await doSave(false))) {
+      await adapter.closeWindow();
+      return;
+    }
+    setClosing(state.conflict ? "conflict" : "unsaved");
+  };
+  useEffect(
+    () => adapter.guardClose(() => leaveRisk(leaveState.current) !== "none", () => void onCloseBlocked.current()),
+    [adapter],
+  );
+
+  const saveAndClose = async () => {
+    setClosing(null);
+    if (await doSave(false)) await adapter.closeWindow();
+  };
+
+  // ── 실행 인자로 받은 파일 ─────────────────────────────────────────────────
+  // 탐색기에서 `.cairn` 을 더블클릭하면 경로가 실행 인자로 온다. 예전에는 읽지 않아 예시가 떴다.
+  // 템플릿(`.cairnt`)은 보관함에 넣고 새 프로젝트 대화상자를 연다 — 템플릿은 열어서 고치는 것이 아니라 고르는 것이다.
+  const launched = useRef(false);
   useEffect(() => {
-    if (!dirty || isTauriRuntime()) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+    if (launched.current) return;
+    launched.current = true;
+    void (async () => {
+      const file = await adapter.launchFile();
+      if (!file) return;
+      try {
+        const opened = await adapter.openPath(file.path);
+        if (file.kind === "project") {
+          load(opened.text, opened.path, opened.name);
+          return;
+        }
+        const template = parseTemplate(opened.text);
+        const stored = parseLibrary(await adapter.readAppData(APP_DATA.templates));
+        const next = upsertTemplate(stored, template);
+        setLibrary(next);
+        await adapter.writeAppData(APP_DATA.templates, serializeLibrary(next));
+        setStartTemplate(template.id);
+        setShowNewProject(true);
+        setNote({ kind: "ok", text: `템플릿 '${template.name}' v${template.version} 을(를) 보관함에 넣었습니다` });
+      } catch (e) {
+        setNote({ kind: "bad", text: (e as Error).message });
+      }
+    })();
+    // 시작할 때 한 번만 — load 가 바뀔 때마다 다시 열면 안 된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adapter]);
 
   // 웹판: /?template=<id> 로 왔으면 그 템플릿을 골라 둔 새 프로젝트 대화상자부터 연다
   useEffect(() => {
@@ -1403,6 +1454,14 @@ export function App() {
         <Palette doc={doc} commands={commands} onGo={showOnFlow} onClose={() => setPaletteOpen(false)} />
       )}
 
+      <CloseDialog
+        open={closing !== null}
+        name={name.replace(/ \(저장 안 됨\)$/, "")}
+        reason={closing ?? "unsaved"}
+        onSaveAndClose={() => void saveAndClose()}
+        onDiscard={() => void adapter.closeWindow()}
+        onCancel={() => setClosing(null)}
+      />
       <NewProjectDialog
         open={showNewProject}
         extraTemplates={library}

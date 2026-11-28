@@ -5,6 +5,7 @@
  * 브라우저 모드가 죽으면 e2e·데모·목업이 같이 죽는다.
  */
 
+import type { LaunchFile } from "./lifecycle";
 import type { RecentEntry } from "./recent";
 
 export interface OpenedFile {
@@ -113,6 +114,19 @@ export interface FileAdapter {
    */
   readAppData(name: string): Promise<string | null>;
   writeAppData(name: string, contents: string): Promise<void>;
+  /**
+   * 이 창을 띄울 때 넘어온 파일(탐색기에서 `.cairn` 더블클릭, MSIX 파일 연결). 없으면 `null`.
+   * 브라우저는 늘 `null`. 어느 인자를 고를지는 `lifecycle.pickLaunchFile` 이 정한다.
+   */
+  launchFile(): Promise<LaunchFile | null>;
+  /**
+   * 창(탭)을 닫으려 할 때 `wouldLose()` 가 참이면 막는다. 해제 함수를 돌려준다.
+   * - 데스크톱: 막고 `onBlocked()` 를 부른다 — 앱이 저장하거나 묻고, 정하면 `closeWindow()` 로 닫는다.
+   * - 브라우저: 탭 닫기는 비동기로 붙잡을 수 없어 브라우저 자체 확인창이 묻는다. `onBlocked` 는 불리지 않는다.
+   */
+  guardClose(wouldLose: () => boolean, onBlocked: () => void): () => void;
+  /** 묻고 난 뒤 정말 닫는다(데스크톱). 브라우저에서는 아무 일도 하지 않는다. */
+  closeWindow(): Promise<void>;
 }
 
 /** 앱 데이터 파일 이름. 두 어댑터가 같은 이름을 쓴다. */
