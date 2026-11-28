@@ -43,6 +43,12 @@ try {
     Copy-Item $exe -Destination $stage
     Copy-Item (Join-Path $PSScriptRoot 'README-portable.md') -Destination (Join-Path $stage 'README.md')
     Copy-Item (Join-Path $root 'LICENSE') -Destination $stage -ErrorAction SilentlyContinue
+    # 고지·처리방침은 빠지면 안 된다 — 없으면 멈춘다(`cd src; npm run notices`)
+    foreach ($doc in 'THIRD-PARTY-NOTICES.md', 'PRIVACY.md') {
+        $p = Join-Path $root $doc
+        if (-not (Test-Path $p)) { throw "$doc 를 찾지 못했다: $p" }
+        Copy-Item $p -Destination $stage
+    }
 
     # 에이전트 가이드(스킬) + CLI. CLI 는 `npm run build:cli` 산출물 — 없으면 exe 처럼 멈춘다(반쪽 zip 을 내지 않는다)
     $cli = Join-Path $root 'src\dist-cli\cairn.mjs'

@@ -18,7 +18,8 @@
     "tauri": "tauri",
     "e2e": "playwright test",
     "e2e:browser": "playwright test --project=browser",
-    "e2e:desktop": "playwright test --project=desktop"
+    "e2e:desktop": "playwright test --project=desktop",
+    "notices": "node scripts/notices.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
