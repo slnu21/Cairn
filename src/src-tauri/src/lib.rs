@@ -189,6 +189,14 @@ fn write_app_data(app: tauri::AppHandle, name: String, contents: String) -> Resu
     fs::write(&p, contents).map_err(|e| io_err("쓰기", &p, e))
 }
 
+/// 실행 인자(실행 파일 자신은 뺀다). 탐색기에서 `.cairn` 을 더블클릭하면 경로가 여기로 온다.
+/// **고르지 않고 그대로 넘긴다** — 어느 인자를 열지는 TypeScript 의 `io/lifecycle.pickLaunchFile` 이 정하고
+/// 테스트도 거기 붙는다.
+#[tauri::command]
+fn launch_args() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -200,7 +208,8 @@ pub fn run() {
             write_binary_file,
             open_path,
             read_app_data,
-            write_app_data
+            write_app_data,
+            launch_args
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {
