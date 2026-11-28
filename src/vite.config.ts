@@ -37,7 +37,14 @@ function webSite(): Plugin {
 // 웹판: `npm run build:web` → web-dist/ (Cloudflare Pages 루트 "/"). 미리보기·e2e 는 scripts/serve-web.mjs(1492, _headers 적용).
 export default defineConfig(async ({ mode }) => ({
   plugins: mode === "web" ? [react(), webSite()] : [react()],
-  ...(mode === "web" ? { base: "/", build: { outDir: "web-dist", emptyOutDir: true } } : {}),
+  // 한 덩어리(500KB 근처, gzip 150KB)는 의도다 — 데스크톱은 로컬 디스크에서 읽고 웹판도 한 번 받으면 끝이라
+  // 나눠 받을 이득이 없다. Vite 의 500KB 경고는 원격 첫 화면용 어림이라 650 으로 둔다(2026-11-28, 500.13KB 에서 걸림).
+  // 이 선을 또 넘으면 그때는 현황판·내보내기를 lazy import 로 떼어 낸다.
+  build: {
+    chunkSizeWarningLimit: 650,
+    ...(mode === "web" ? { outDir: "web-dist", emptyOutDir: true } : {}),
+  },
+  ...(mode === "web" ? { base: "/" } : {}),
 
   // 1. Rust 오류가 화면 지우기에 묻히지 않게 한다
   clearScreen: false,

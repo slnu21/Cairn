@@ -5,8 +5,14 @@ import { schedule, type ActivitySchedule } from "../../core/schedule";
 import {
   BAND_PADDING,
   layoutFlow,
+  LABEL_GAP,
+  LABEL_INSET,
   MIN_NODE_WIDTH,
   NODE_HEIGHT,
+  OUTSIDE_LABEL_MAX,
+  handleCenter,
+  occupiedEnd,
+  placeLabel,
   ROW_HEIGHT,
 } from "./layout";
 import { createScale } from "./scale";
@@ -162,5 +168,51 @@ describe("설비 도입 픽스처", () => {
         expect(node.y + node.h).toBeLessThanOrEqual(band.y + band.h);
       }
     }
+  });
+});
+
+describe("이름표 자리", () => {
+  it("들어가면 안쪽 — 쓸 수 있는 폭은 노드 폭에서 여백을 뺀 것", () => {
+    expect(placeLabel(200, { width: 100, reserve: 0 })).toEqual({ outside: false, width: 200 - LABEL_INSET });
+  });
+
+  it("달력일 표지처럼 비워 둘 폭이 있으면 그만큼 덜 쓴다", () => {
+    expect(placeLabel(200, { width: 100, reserve: 26 })).toEqual({ outside: false, width: 200 - LABEL_INSET - 26 });
+    expect(placeLabel(130, { width: 100, reserve: 26 }).outside).toBe(true);
+  });
+
+  it("안 들어가면 바깥 — 이름 폭만큼, 너무 길면 최대 폭에서 자른다", () => {
+    expect(placeLabel(MIN_NODE_WIDTH, { width: 90, reserve: 0 })).toEqual({ outside: true, width: 90 });
+    expect(placeLabel(MIN_NODE_WIDTH, { width: 400, reserve: 0 })).toEqual({ outside: true, width: OUTSIDE_LABEL_MAX });
+  });
+
+  it("재는 함수가 없으면 늘 안쪽(예전 동작)", () => {
+    expect(placeLabel(MIN_NODE_WIDTH, undefined)).toEqual({ outside: false, width: MIN_NODE_WIDTH - LABEL_INSET });
+  });
+
+  it("⊕ 손잡이는 바깥 이름표 뒤에 온다 — 이름을 가리지 않는다", () => {
+    const box = { x: 10, y: 0, w: 78, h: 46 };
+    expect(handleCenter({ ...box, label: { outside: false, width: 58 } })).toEqual({ x: 100, y: 23 });
+    expect(handleCenter({ ...box, label: { outside: true, width: 90 } })).toEqual({ x: 100 + LABEL_GAP + 90, y: 23 });
+  });
+
+  it("바깥 이름표는 트랙에서 자리를 차지한다", () => {
+    expect(occupiedEnd(10, 78, { outside: false, width: 58 })).toBe(88);
+    expect(occupiedEnd(10, 78, { outside: true, width: 90 })).toBe(88 + LABEL_GAP + 90);
+  });
+
+  it("바깥 이름표 위에 같은 줄의 다음 노드가 오지 않는다 — 다음 줄로 내린다", () => {
+    // A: 7/1 하루(최소 너비 78px, x 0~78), B: 7/10 시작(x 90). 이름표가 없으면 같은 줄에 들어간다
+    const input = {
+      phases: [phase("P", 1)],
+      activities: [act("A"), act("B")],
+      scheduleById: { A: sched("2026-07-01", "2026-07-01"), B: sched("2026-07-10", "2026-07-20") },
+      scale,
+      topOffset: 0,
+    };
+    expect(layoutFlow(input).nodes.B.track).toBe(0);
+    const long = layoutFlow({ ...input, measureLabel: (a: Activity) => ({ width: a.id === "A" ? 120 : 10, reserve: 0 }) });
+    expect(long.nodes.A.label.outside).toBe(true);
+    expect(long.nodes.B.track).toBe(1);
   });
 });

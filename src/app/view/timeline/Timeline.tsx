@@ -15,6 +15,7 @@ import { ADOPTION_LABEL } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
 import { createScale, monthTicks, padDomain } from "../flow/scale";
+import { usePan, useWheelZoom } from "../flow/viewport";
 import { T } from "../theme";
 
 export interface TimelineProps {
@@ -26,6 +27,8 @@ export interface TimelineProps {
   onSelect: (id: string) => void;
   /** 주지 않으면 읽기 전용이다 — 막대를 끌 수 없다. */
   onChange?: (next: CairnDoc, mergeKey?: string) => void;
+  /** Ctrl+휠로 바꾼 배율. 주지 않으면 휠 확대가 없다. */
+  onZoom?: (pxPerDay: number) => void;
 }
 
 const NAME_WIDTH = 232;
@@ -49,8 +52,13 @@ interface DragState {
 /** 기간 손잡이 폭. 이보다 좁으면 잡기 어렵고, 넓으면 짧은 막대가 통째로 손잡이가 된다. */
 const RESIZE_HANDLE = 7;
 
-export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, onChange }: TimelineProps) {
+export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, onChange, onZoom }: TimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 흐름도와 같은 이동 — Ctrl+휠 확대·축소(단추로 바꾸면 가운데 고정), 배경 끌어 밀기
+  useWheelZoom(scrollRef, pxPerDay, onZoom, NAME_WIDTH);
+  const pan = usePan(scrollRef);
+  /** 끌어 민 뒤의 click 은 줄 고르기로 세지 않는다. */
+  const swallowClick = useRef(false);
   const scrolled = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
 
@@ -88,6 +96,8 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
 
   /** 몸통(옮기기)과 오른쪽 손잡이(기간)가 같은 핸들러를 mode 만 바꿔 쓴다. */
   const handlers = (id: string, mode: "move" | "resize", anchor: PlainDate) => ({
+    // 막대 위에서는 화면을 밀지 않는다 — 막대를 끈다
+    "data-tl-bar": true,
     onPointerDown: (e: React.PointerEvent) => {
       if (!onChange || e.button !== 0) return;
       e.preventDefault();
@@ -141,7 +151,26 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
   const todayX = scale.x(today);
 
   return (
-    <div ref={scrollRef} style={{ overflow: "auto", height: "100%", background: T.surface }}>
+    <div
+      ref={scrollRef}
+      role="region"
+      aria-label="일정표"
+      style={{ overflow: "auto", height: "100%", background: T.surface, cursor: pan.panning ? "grabbing" : undefined }}
+      onPointerDown={(e) => {
+        if ((e.target as Element).closest("[data-tl-bar], button, input, a")) return;
+        pan.start(e);
+      }}
+      onPointerMove={(e) => void pan.move(e)}
+      onPointerUp={(e) => {
+        if (pan.end(e)?.moved) swallowClick.current = true;
+      }}
+      onPointerCancel={() => pan.cancel()}
+      onClickCapture={(e) => {
+        if (!swallowClick.current) return;
+        swallowClick.current = false;
+        e.stopPropagation();
+      }}
+    >
       <div style={{ display: "flex", minWidth: "min-content", position: "sticky", top: 0, zIndex: 4, background: T.surfaceAlt, borderBottom: `1px solid ${T.rule}` }}>
         <div
           style={{

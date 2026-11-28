@@ -16,6 +16,29 @@ export const BAND_PADDING = 12;
 export const MIN_NODE_WIDTH = 78;
 /** 같은 트랙에서 옆 노드와 두는 최소 간격. */
 export const TRACK_GAP = 10;
+/** 노드 안 글자의 좌우 여백 합(왼쪽 단계 띠 + 오른쪽 숨). */
+export const LABEL_INSET = 20;
+/** 바깥 이름표와 노드 사이. */
+export const LABEL_GAP = 6;
+/** 바깥 이름표의 최대 폭 — 이보다 긴 이름은 바깥에서도 자른다(전체는 마우스를 올리면 보인다). */
+export const OUTSIDE_LABEL_MAX = 150;
+
+/**
+ * 이름표 자리. 노드에 안 들어가는 이름은 **노드 오른쪽 바깥**에 쓴다(2026-11-28 — 짧은 활동은 78px 안에서
+ * 한글 다섯 글자쯤에 잘려 무엇인지 알 수 없었다). 바깥 이름표의 폭은 트랙 배치에 포함한다 — 같은 줄의 다음
+ * 노드가 그 위에 오지 않게.
+ */
+export interface NodeLabel {
+  outside: boolean;
+  /** 글자가 쓸 수 있는 폭. 안쪽이면 노드 폭에서 여백을 뺀 것, 바깥이면 이름 폭(최대 `OUTSIDE_LABEL_MAX`). */
+  width: number;
+}
+
+/** 이름이 차지하는 폭과, 노드 안에 쓸 때 더 비워 둘 폭(달력일 표지 등). */
+export interface LabelMeasure {
+  width: number;
+  reserve: number;
+}
 
 export interface NodeBox {
   id: string;
@@ -25,6 +48,7 @@ export interface NodeBox {
   w: number;
   h: number;
   track: number;
+  label: NodeLabel;
 }
 
 export interface BandBox {
@@ -47,6 +71,25 @@ export interface LayoutInput {
   scale: TimeScale;
   /** 머리글(월 눈금·게이트 레인)이 차지하는 높이. */
   topOffset: number;
+  /** 이름표 폭 재기. 없으면 늘 안쪽(예전 동작). */
+  measureLabel?: (activity: Activity) => LabelMeasure;
+}
+
+/** 이름표를 안에 둘지 바깥에 둘지. 순수 — 테스트가 붙는다. */
+export function placeLabel(nodeWidth: number, measure: LabelMeasure | undefined): NodeLabel {
+  const inside = nodeWidth - LABEL_INSET;
+  if (!measure || measure.width <= inside - measure.reserve) return { outside: false, width: inside - (measure?.reserve ?? 0) };
+  return { outside: true, width: Math.min(measure.width, OUTSIDE_LABEL_MAX) };
+}
+
+/** ⊕ 손잡이 중심 — 노드 오른쪽, 바깥 이름표가 있으면 그 뒤(이름을 가리지 않게). */
+export function handleCenter(node: Pick<NodeBox, "x" | "y" | "w" | "h" | "label">): { x: number; y: number } {
+  return { x: occupiedEnd(node.x, node.w, node.label) + 12, y: node.y + node.h / 2 };
+}
+
+/** 노드가 트랙에서 차지하는 오른쪽 끝 — 바깥 이름표까지. */
+export function occupiedEnd(x: number, w: number, label: NodeLabel): number {
+  return x + w + (label.outside ? LABEL_GAP + label.width : 0);
 }
 
 /**
@@ -58,7 +101,7 @@ export interface LayoutInput {
  * 순서가 헷갈릴 수 있지만 연결선이 순서를 말해 준다.
  */
 export function layoutFlow(input: LayoutInput): FlowLayout {
-  const { phases, activities, scheduleById, scale, topOffset } = input;
+  const { phases, activities, scheduleById, scale, topOffset, measureLabel } = input;
   const nodes: Record<string, NodeBox> = {};
   const bands: BandBox[] = [];
   let y = topOffset;
@@ -71,7 +114,8 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
       .map((a) => {
         const s = scheduleById[a.id];
         const x = scale.x(s.es);
-        return { activity: a, x, w: Math.max(scale.span(s.es, s.ef), MIN_NODE_WIDTH) };
+        const w = Math.max(scale.span(s.es, s.ef), MIN_NODE_WIDTH);
+        return { activity: a, x, w, label: placeLabel(w, measureLabel?.(a)) };
       })
       .sort((a, b) => a.x - b.x || a.activity.id.localeCompare(b.activity.id));
 
@@ -84,7 +128,7 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
         track = trackEnds.length;
         trackEnds.push(0);
       }
-      trackEnds[track] = item.x + item.w;
+      trackEnds[track] = occupiedEnd(item.x, item.w, item.label);
       nodes[item.activity.id] = {
         id: item.activity.id,
         phaseId: phase.id,
@@ -93,6 +137,7 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
         w: item.w,
         h: NODE_HEIGHT,
         track,
+        label: item.label,
       };
     }
 

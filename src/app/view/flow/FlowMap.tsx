@@ -8,7 +8,7 @@
  * `core/preview.previewMove` 가 계산하고, 여기서는 좌표 변환과 그리기만 한다.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
 import type { CairnDoc } from "../../core/doc";
@@ -18,9 +18,10 @@ import { describeDrag, previewDrag, type DragPreview } from "../../core/preview"
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
 import { ARROW_LENGTH, edgeRoute } from "./edgePath";
-import { layoutFlow, MIN_NODE_WIDTH, NODE_HEIGHT, ROW_HEIGHT, type NodeBox } from "./layout";
-import { anchorScroll, createScale, monthTicks, padDomain, weekTicks, wheelZoom } from "./scale";
-import { clipText } from "./text";
+import { handleCenter, LABEL_GAP, LABEL_INSET, layoutFlow, MIN_NODE_WIDTH, NODE_HEIGHT, occupiedEnd, ROW_HEIGHT, type NodeBox } from "./layout";
+import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
+import { usePan, useWheelZoom } from "./viewport";
+import { clipText, textWidth } from "./text";
 
 export interface FlowMapProps {
   doc: CairnDoc;
@@ -63,6 +64,8 @@ const RESIZE_HANDLE = 8;
 
 const NAME_SIZE = 12.2;
 const META_SIZE = 10.6;
+/** 노드 안 오른쪽 위 "달력" 표지가 차지하는 폭. */
+const CALENDAR_BADGE = 26;
 /** 게이트 레인 높이. 월 눈금 아래, 단계 띠 위. */
 const GATE_LANE = 46;
 
@@ -80,9 +83,9 @@ export function FlowMap(props: FlowMapProps) {
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   /** 스크롤 상자의 보이는 크기 — 축소해도 띠가 빈 곳 없이 끝까지 가게 그림을 그만큼 늘린다. */
   const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
-  /** 배경 끌기(손으로 밀기). 다시 그리지 않으려고 ref 에 둔다. */
-  const pan = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
-  const [panning, setPanning] = useState(false);
+  /** 배경 끌기(손으로 밀기) — `viewport.usePan`, 일정표와 같다. */
+  const pan = usePan(scrollRef);
+  const panning = pan.panning;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -94,35 +97,8 @@ export function FlowMap(props: FlowMapProps) {
     return () => ro.disconnect();
   }, []);
 
-  /** 휠 확대 뒤 맞출 스크롤 — 다시 그린 다음에 적용해야 새 폭이 있다. */
-  const pendingScroll = useRef<number | null>(null);
-  const zoomRef = useRef({ pxPerDay, onZoom });
-  zoomRef.current = { pxPerDay, onZoom };
-
-  // Ctrl+휠 = 확대·축소(트랙패드 핀치도 ctrlKey 로 온다). 포인터 아래 날짜가 제자리에 머문다.
-  // React 의 onWheel 은 passive 라 브라우저 확대를 막지 못한다 — 직접 단다.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      const { pxPerDay: current, onZoom: zoom } = zoomRef.current;
-      if (!e.ctrlKey || !zoom) return;
-      e.preventDefault();
-      const next = wheelZoom(current, e.deltaY);
-      if (next === current) return;
-      const pointerX = e.clientX - el.getBoundingClientRect().left;
-      pendingScroll.current = anchorScroll(el.scrollLeft, pointerX, GUTTER_WIDTH, current, next);
-      zoom(next);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (pendingScroll.current === null || !scrollRef.current) return;
-    scrollRef.current.scrollLeft = pendingScroll.current;
-    pendingScroll.current = null;
-  }, [pxPerDay]);
+  // Ctrl+휠 확대·축소, 단추로 바꾸면 가운데 고정 — `viewport.useWheelZoom`, 일정표와 같다
+  useWheelZoom(scrollRef, pxPerDay, onZoom, GUTTER_WIDTH);
 
   useEffect(() => {
     if (!connectMode) setConnectFrom(null);
@@ -173,6 +149,8 @@ export function FlowMap(props: FlowMapProps) {
       scheduleById: result.byId,
       scale,
       topOffset: HEADER_HEIGHT + GATE_LANE,
+      // 노드에 안 들어가는 이름은 바깥에 쓴다 — 달력일 표지(오른쪽 위 "달력")만큼은 안에서 비워 둔다
+      measureLabel: (a) => ({ width: textWidth(a.name, NAME_SIZE), reserve: a.basis === "calendardays" ? CALENDAR_BADGE : 0 }),
     });
 
     const edges = doc.links.filter((l) => layout.nodes[l.from] && layout.nodes[l.to]);
@@ -478,46 +456,21 @@ export function FlowMap(props: FlowMapProps) {
           style={{ display: "block", font: FONT, cursor: panning ? "grabbing" : connectMode ? "crosshair" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
           onPointerDown={(e) => {
             // 배경을 잡으면 화면을 민다(왼쪽·가운데 단추). 활동·⊕·게이트 위에서는 각자의 일을 한다
-            if ((e.button !== 0 && e.button !== 1) || wire) return;
+            if (wire) return;
             if ((e.target as Element).closest('[role="button"], [data-gate]')) return;
-            const el = scrollRef.current;
-            if (!el) return;
-            // 끄는 동안 글자가 선택(파랗게 블록)되지 않게, 가운데 단추의 자동 스크롤도 막는다
-            e.preventDefault();
-            window.getSelection()?.removeAllRanges();
-            try {
-              (e.currentTarget as Element).setPointerCapture(e.pointerId);
-            } catch {
-              /* 캡처는 편의 */
-            }
-            pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+            pan.start(e);
           }}
           onPointerMove={(e) => {
-            const p0 = pan.current;
-            if (p0 && p0.id === e.pointerId) {
-              const dx = e.clientX - p0.x;
-              const dy = e.clientY - p0.y;
-              if (!p0.moved && Math.hypot(dx, dy) < 4) return;
-              if (!p0.moved) {
-                p0.moved = true;
-                setPanning(true);
-              }
-              const el = scrollRef.current!;
-              el.scrollLeft = p0.left - dx;
-              el.scrollTop = p0.top - dy;
-              return;
-            }
+            if (pan.move(e)) return;
             if (!wire) return;
             const p = svgPoint(e);
             setWire({ ...wire, ...p, target: targetAt(e) });
           }}
           onPointerUp={(e) => {
-            const p0 = pan.current;
-            if (p0 && p0.id === e.pointerId) {
-              pan.current = null;
-              setPanning(false);
+            const panned = pan.end(e);
+            if (panned) {
               // 끌지 않고 배경만 눌렀으면 선택을 푼다 — 예전 빈 곳 클릭과 같다
-              if (!p0.moved && !connectMode) onSelect(null);
+              if (!panned.moved && !connectMode) onSelect(null);
               return;
             }
             if (!wire) return;
@@ -525,10 +478,7 @@ export function FlowMap(props: FlowMapProps) {
             if (target && target !== wire.from) link(wire.from, target);
             setWire(null);
           }}
-          onPointerCancel={() => {
-            pan.current = null;
-            setPanning(false);
-          }}
+          onPointerCancel={() => pan.cancel()}
         >
           <defs>
             {/* 화살촉은 선 두께와 무관하게 크기가 일정해야 하고(userSpaceOnUse),
@@ -722,7 +672,8 @@ export function FlowMap(props: FlowMapProps) {
                 e.stopPropagation();
                 if (!wire) return;
                 const p = svgPoint(e);
-                const moved = Math.hypot(p.x - (selectedNode.x + selectedNode.w + 12), p.y - (selectedNode.y + selectedNode.h / 2)) > 8;
+                const h = handleCenter(selectedNode);
+                const moved = Math.hypot(p.x - h.x, p.y - h.y) > 8;
                 const target = targetAt(e);
                 setWire(null);
                 if (!moved) onStartChain?.(selectedNode.id);
@@ -730,9 +681,9 @@ export function FlowMap(props: FlowMapProps) {
               }}
             >
               <title>누르면 뒤에 이어 넣기 · 끌어서 다른 활동에 놓으면 연결</title>
-              <circle cx={selectedNode.x + selectedNode.w + 12} cy={selectedNode.y + selectedNode.h / 2} r={10} fill={T.act} stroke={T.surface} strokeWidth={2} />
+              <circle cx={handleCenter(selectedNode).x} cy={handleCenter(selectedNode).y} r={10} fill={T.act} stroke={T.surface} strokeWidth={2} />
               <path
-                d={`M${selectedNode.x + selectedNode.w + 7},${selectedNode.y + selectedNode.h / 2} h10 M${selectedNode.x + selectedNode.w + 12},${selectedNode.y + selectedNode.h / 2 - 5} v10`}
+                d={`M${handleCenter(selectedNode).x - 5},${handleCenter(selectedNode).y} h10 M${handleCenter(selectedNode).x},${handleCenter(selectedNode).y - 5} v10`}
                 stroke={T.onStrong}
                 strokeWidth={2}
                 strokeLinecap="round"
@@ -834,6 +785,10 @@ function ActivityNode({
     : movedDays !== undefined
       ? `${span} · +${movedDays}일 밀림`
       : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
+  // 이름표 — 안에 안 들어가면 오른쪽 바깥(`layout.placeLabel`). 끄는 동안 폭이 바뀌어도 안쪽 폭은 그 자리에서 다시 잰다
+  const outside = node.label.outside;
+  const labelX = outside ? node.x + node.w + LABEL_GAP : node.x + 11;
+  const nameWidth = outside ? node.label.width : node.w - LABEL_INSET - (activity.basis === "calendardays" ? CALENDAR_BADGE : 0);
 
   return (
     <g
@@ -873,7 +828,7 @@ function ActivityNode({
       {/* 총여유 — 그만큼 늦어도 목표일이 유지되는 폭 */}
       {!undecided && s.totalFloat > 0 && (
         <rect
-          x={node.x + node.w + 2}
+          x={occupiedEnd(node.x, node.w, node.label) + 2}
           y={node.y + NODE_HEIGHT / 2 - 4}
           width={s.totalFloat * 8 * 1.4}
           height={8}
@@ -918,21 +873,24 @@ function ActivityNode({
       )}
 
       <text
-        x={node.x + 11}
+        x={labelX}
         y={node.y + 19}
         fontSize={NAME_SIZE}
         fontWeight={critical ? 600 : 500}
         fill={T.ink}
+        // 바깥 이름표는 연결선 위에 놓일 수 있다 — 바탕색 테로 글자를 띄운다
+        {...(outside ? { stroke: T.surface, strokeWidth: 3, paintOrder: "stroke", strokeLinejoin: "round" } : {})}
       >
-        {clipText(name, node.w - 20 - (activity.basis === "calendardays" ? 26 : 0), NAME_SIZE)}
+        {clipText(name, nameWidth, NAME_SIZE)}
       </text>
       <text
-        x={node.x + 11}
+        x={labelX}
         y={node.y + 34}
         fontSize={META_SIZE}
         fill={overdue ? T.critical : movedDays !== undefined ? T.warn : undecided ? T.critical : T.ink3}
+        {...(outside ? { stroke: T.surface, strokeWidth: 3, paintOrder: "stroke", strokeLinejoin: "round" } : {})}
       >
-        {clipText(meta, node.w - 20, META_SIZE)}
+        {clipText(meta, outside ? node.label.width : node.w - LABEL_INSET, META_SIZE)}
       </text>
 
       {activity.basis === "calendardays" && (

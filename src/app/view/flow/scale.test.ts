@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorScroll, createScale, MAX_PX_PER_DAY, MIN_PX_PER_DAY, monthTicks, padDomain, presetFor, weekTicks, wheelZoom, ZOOM_LEVELS } from "./scale";
+import { anchorScroll, createScale, MAX_PX_PER_DAY, MIN_PX_PER_DAY, monthTicks, padDomain, presetFor, viewCenter, weekTicks, wheelZoom, ZOOM_LEVELS } from "./scale";
 
 describe("createScale", () => {
   const scale = createScale("2026-07-01", "2026-07-31", 10);
@@ -103,5 +103,21 @@ describe("휠 확대", () => {
   it("미리 정한 단계와 같을 때만 그 단계로 본다", () => {
     expect(presetFor(8)?.id).toBe("week");
     expect(presetFor(9.3)).toBeUndefined();
+  });
+});
+
+describe("viewCenter", () => {
+  it("거터를 뺀 그림 영역의 가운데", () => {
+    expect(viewCenter(1136, 136)).toBe(636);
+  });
+  it("거터보다 좁으면 그림의 왼쪽 끝", () => {
+    expect(viewCenter(100, 136)).toBe(136);
+  });
+  it("가운데를 축으로 배율을 바꾸면 가운데 날짜가 제자리에 머문다", () => {
+    const offset = 136;
+    const center = viewCenter(1136, offset);
+    const before = 400 + center - offset; // 가운데에 있는 그림 x
+    const after = anchorScroll(400, center, offset, 8, 12);
+    expect(after + center - offset).toBeCloseTo((before * 12) / 8, 6);
   });
 });

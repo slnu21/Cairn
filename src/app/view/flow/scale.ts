@@ -127,3 +127,11 @@ export function anchorScroll(
 export function presetFor(pxPerDay: number): ZoomLevel | undefined {
   return ZOOM_LEVELS.find((z) => z.pxPerDay === pxPerDay);
 }
+
+/**
+ * 단추(월·주·일)로 배율을 바꿀 때 제자리에 둘 지점 — 그림이 보이는 부분의 가운데.
+ * `anchorScroll` 의 `pointerX` 로 넣는다. 예전에는 단추를 누르면 보던 곳이 왼쪽 끝으로 튀었다.
+ */
+export function viewCenter(clientWidth: number, offset: number): number {
+  return offset + Math.max(0, clientWidth - offset) / 2;
+}
