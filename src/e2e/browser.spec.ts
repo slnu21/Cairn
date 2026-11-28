@@ -849,3 +849,38 @@ test("일정 표를 CSV 로 내보낸다 — 엑셀용 BOM, 표와 같은 행 �
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   expect(lines.length - 1).toBe(await page.locator("table").first().locator("tbody tr").count());
 });
+
+/**
+ * 시간 축 화면의 이동(v0.18) — 흐름도와 일정표가 같은 훅(`view/flow/viewport`)을 쓴다. 일정표는 줄 전체가
+ * 고르기 영역이라 "끌면 밀고, 그냥 누르면 고른다"가 갈라져야 한다.
+ */
+test("일정표도 Ctrl+휠로 확대하고, 배경을 끌어 밀고, 그냥 누르면 줄을 고른다", async ({ page }) => {
+  await go(page, "일정표");
+  const scroller = page.getByRole("region", { name: "일정표" });
+  const pos = () => scroller.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+
+  const box = (await scroller.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await expect(page.getByRole("group", { name: "축척" })).toContainText("%");
+
+  const before = await pos();
+  await page.mouse.move(box.x + box.width - 60, box.y + box.height - 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 260, box.y + box.height - 40, { steps: 6 });
+  await page.mouse.up();
+  expect((await pos()).left, "끌었는데 화면이 밀리지 않았다").toBeGreaterThan(before.left + 150);
+  // 끈 뒤의 click 이 줄 고르기로 새면 끌 때마다 인스펙터가 바뀐다
+  await expect(page.locator("aside")).not.toContainText("내가 정하는 것");
+
+  await page.getByText("기술 검토·업체 선정").first().click();
+  await expect(page.locator("aside input").first()).toHaveValue("기술 검토·업체 선정");
+});
+
+test("흐름도의 짧은 활동은 이름을 바깥에 다 쓴다 — 노드 안에서 잘리지 않는다", async ({ page }) => {
+  await go(page, "흐름도");
+  const node = page.locator('[data-activity-id][aria-label^="기술 검토·업체 선정"]');
+  await expect(node.locator("text").first()).toHaveText("기술 검토·업체 선정");
+});

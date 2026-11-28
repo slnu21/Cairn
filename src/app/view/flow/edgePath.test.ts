@@ -10,6 +10,7 @@ const box = (x: number, y: number, w = 100): NodeBox => ({
   w,
   h: NODE_HEIGHT,
   track: 0,
+  label: { outside: false, width: w - 20 },
 });
 
 /** 마지막 직선 구간의 길이. 화살촉이 곧은 선 위에 앉는지 보려면 이게 필요하다. */

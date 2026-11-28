@@ -1417,7 +1417,7 @@ export function App() {
         )}
         {view === "plan" && planView === "timeline" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 344px", height: "100%" }}>
-            <Timeline doc={doc} result={result} pxPerDay={pxPerDay} today={today} selectedId={selectedId} onSelect={setSelectedId} onChange={edit} />
+            <Timeline doc={doc} result={result} pxPerDay={pxPerDay} today={today} selectedId={selectedId} onSelect={setSelectedId} onChange={edit} onZoom={setPxPerDay} />
             {rightPanel}
           </div>
         )}
