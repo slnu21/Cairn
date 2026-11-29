@@ -26,6 +26,7 @@ function webSite(): Plugin {
           "site.css": site.siteCss(),
           "favicon-32.png": readFileSync(new URL("./src-tauri/icons/32x32.png", import.meta.url)),
           "icon-128.png": readFileSync(new URL("./src-tauri/icons/128x128.png", import.meta.url)),
+          [site.OG_IMAGE.path.slice(1)]: readFileSync(new URL("./app/web/og.png", import.meta.url)),
         };
         for (const id of site.TEMPLATE_IDS) out[site.fileOf(site.templatePath(id))] = site.renderTemplatePage(id);
         for (const [fileName, source] of Object.entries(out)) this.emitFile({ type: "asset", fileName, source });

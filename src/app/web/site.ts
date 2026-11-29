@@ -76,7 +76,56 @@ const inline = (s: string) =>
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/`([^`]+)`/g, "<code>$1</code>");
 
-function headMeta(o: { title: string; desc: string; path: string }): string {
+/** 공유 그림(1200×630) — 실제 화면 캡처 + 제목. app/web/og.png 를 빌드가 그대로 낸다 */
+export const OG_IMAGE = { path: "/og.png", width: 1200, height: 630, alt: "Cairn — 프로젝트 일정표·WBS를 템플릿으로" } as const;
+
+/** JSON-LD 를 <script> 안에 안전하게 — `</script>` 로 끊기지 않게 `<` 를 이스케이프한다. 실행되는 스크립트가 아니라 CSP 와 무관 */
+export function ldScript(data: object): string {
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+}
+
+/** 홈 — 무료 웹 앱 */
+export function appLd(): object {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Cairn",
+    alternateName: APP_COPY.title,
+    description: APP_COPY.desc,
+    url: `${SITE_URL}/`,
+    image: `${SITE_URL}${OG_IMAGE.path}`,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web browser",
+    inLanguage: "ko",
+    isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+    publisher: { "@type": "Organization", name: "Ondol Works", url: HUB_URL },
+  };
+}
+
+/** 템플릿 페이지 — 단계가 곧 절차. 단계마다 표준 항목 이름을 글로 */
+export function templateLd(t: ProjectTemplate, title: string, desc: string): object {
+  const steps = [...t.phases]
+    .sort((a, b) => a.order - b.order)
+    .map((p, n) => ({
+      "@type": "HowToStep",
+      position: n + 1,
+      name: p.name,
+      text: t.items.filter((i) => i.phaseId === p.id).map((i) => i.name).join(", ") || p.name,
+    }));
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: title,
+    description: desc,
+    url: `${SITE_URL}${templatePath(t.id)}`,
+    image: `${SITE_URL}${OG_IMAGE.path}`,
+    inLanguage: "ko",
+    step: steps,
+  };
+}
+
+function headMeta(o: { title: string; desc: string; path: string; ld: object }): string {
   return [
     `<title>${esc(o.title)}</title>`,
     `<meta name="description" content="${esc(o.desc)}" />`,
@@ -88,6 +137,12 @@ function headMeta(o: { title: string; desc: string; path: string }): string {
     `<meta property="og:title" content="${esc(o.title)}" />`,
     `<meta property="og:description" content="${esc(o.desc)}" />`,
     `<meta property="og:url" content="${SITE_URL}${o.path}" />`,
+    `<meta property="og:image" content="${SITE_URL}${OG_IMAGE.path}" />`,
+    `<meta property="og:image:width" content="${OG_IMAGE.width}" />`,
+    `<meta property="og:image:height" content="${OG_IMAGE.height}" />`,
+    `<meta property="og:image:alt" content="${esc(OG_IMAGE.alt)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    ldScript(o.ld),
     `<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />`,
     `<link rel="apple-touch-icon" href="/icon-128.png" />`,
     `<link rel="stylesheet" href="/site.css" />`,
@@ -137,7 +192,7 @@ export function renderAppPage(tpl: string): string {
   const narrow = `<div class="narrow-note" role="note">${esc(c.narrow)} <a href="#about">${esc(c.narrowLink)}</a></div>`;
   const out = tpl
     .replace(/<html lang="[^"]*">/, `<html lang="ko" class="web">`)
-    .replace(/<title>[^<]*<\/title>/, headMeta({ title: c.title, desc: c.desc, path: "/" }))
+    .replace(/<title>[^<]*<\/title>/, headMeta({ title: c.title, desc: c.desc, path: "/", ld: appLd() }))
     .replace('<div id="root"></div>', `${narrow}\n    <div id="root"></div>\n    ${about}`);
   if (!out.includes('class="web"') || !out.includes('id="about"') || !out.includes("canonical")) throw new Error("site: index.html 틀이 바뀌었다(<html lang>·<title>·#root 를 찾지 못함)");
   return out;
@@ -168,12 +223,13 @@ export function renderTemplatePage(id: string): string {
     })
     .join("\n      ");
   const title = `${c.h1} — Cairn`;
+  const desc = `${t.description} ${s.phases}단계·표준 항목 ${s.items}개의 절차와 항목별 요령·산출물.`;
   return `<!doctype html>
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    ${headMeta({ title, desc: `${t.description} ${s.phases}단계·표준 항목 ${s.items}개의 절차와 항목별 요령·산출물.`, path: templatePath(id) })}
+    ${headMeta({ title, desc, path: templatePath(id), ld: templateLd(t, title, desc) })}
   </head>
   <body class="site">
     <header class="site-top"><a href="/" class="brand">← Cairn <span class="beta">${esc(APP_COPY.beta)}</span></a></header>
