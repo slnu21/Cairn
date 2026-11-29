@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_TEMPLATES } from "../core/templates";
-import { allPaths, CSP, fileOf, headersFile, render404, renderAppPage, renderTemplatePage, robotsTxt, siteCss, SITE_URL, sitemapXml, TEMPLATE_IDS, templatePath, templateStats } from "./site";
+import { allPaths, appLd, CSP, fileOf, ldScript, OG_IMAGE, headersFile, render404, renderAppPage, renderTemplatePage, robotsTxt, siteCss, SITE_URL, sitemapXml, TEMPLATE_IDS, templatePath, templateStats } from "./site";
 import { TEMPLATE_COPY } from "./siteCopy";
 
 const TPL = `<!doctype html>
@@ -67,6 +67,35 @@ describe("웹판 정적 사이트 — 헤더·사이트맵", () => {
   });
 });
 
+/** 실행되는 스크립트만(ld+json 데이터 블록은 빼고) */
+const EXEC_SCRIPT = /<script(?! type="application\/ld\+json")/g;
+type Ld = { "@type": string; url: string; offers: { price: string }; step: { position: number }[] };
+function ldOf(html: string): Ld {
+  const m = html.match(/<script type="application\/ld\+json">([^<]*)<\/script>/g);
+  expect(m, "ld+json 한 개").toHaveLength(1);
+  return JSON.parse(m![0].replace(/^<script[^>]*>/, "").replace(/<\/script>$/, "")) as Ld;
+}
+
+describe("웹판 정적 사이트 — 공유·구조화 데이터", () => {
+  it("모든 페이지에 og:image(1200×630)·twitter 카드", () => {
+    for (const html of [renderAppPage(TPL), ...TEMPLATE_IDS.map(renderTemplatePage)]) {
+      expect(html).toContain(`<meta property="og:image" content="${SITE_URL}${OG_IMAGE.path}" />`);
+      expect(html).toContain('<meta property="og:image:width" content="1200" />');
+      expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    }
+  });
+
+  it("ld+json 은 </script> 로 끊기지 않는다", () => {
+    const s = ldScript({ name: "a</script><b>" });
+    expect(s.match(/<\/script>/g)).toHaveLength(1);
+    expect(JSON.parse(s.slice(s.indexOf(">") + 1, -"</script>".length)).name).toBe("a</script><b>");
+  });
+
+  it("홈 ld 는 앱 문구를 설명으로 쓴다", () => {
+    expect((appLd() as { description: string }).description.length).toBeGreaterThan(20);
+  });
+});
+
 describe("웹판 정적 사이트 — 페이지", () => {
   it("앱 페이지 — html.web, 메타, 베타, 소개 본문·템플릿 링크·광고 칸, 스크립트는 번들 하나", () => {
     const html = renderAppPage(TPL);
@@ -77,8 +106,12 @@ describe("웹판 정적 사이트 — 페이지", () => {
     expect(html).toContain('class="beta"');
     expect(html.match(/class="ad-slot"/g)).toHaveLength(1);
     for (const id of TEMPLATE_IDS) expect(html).toContain(`href="/templates/${id}/"`);
-    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html.match(EXEC_SCRIPT)).toHaveLength(1);
     expect(html.indexOf('id="root"')).toBeLessThan(html.indexOf('id="about"'));
+    const ld = ldOf(html);
+    expect(ld["@type"]).toBe("WebApplication");
+    expect(ld.url).toBe(`${SITE_URL}/`);
+    expect(ld.offers.price).toBe("0");
     expect(html).not.toMatch(/\*\*/); // 굵게 표식이 남지 않았다
   });
 
@@ -94,8 +127,12 @@ describe("웹판 정적 사이트 — 페이지", () => {
       expect(html).toContain(`<link rel="canonical" href="${SITE_URL}/templates/${t.id}/" />`);
       for (const i of t.items) expect(html, i.id).toContain(i.name.replace(/&/g, "&amp;"));
       expect(html.match(/<h4>/g)).toHaveLength(t.items.length);
-      expect(html).not.toContain("<script");
+      expect(html.match(EXEC_SCRIPT)).toBeNull();
       expect(html.match(/class="ad-slot"/g)).toHaveLength(1);
+      const ld = ldOf(html);
+      expect(ld["@type"]).toBe("HowTo");
+      expect(ld.url).toBe(`${SITE_URL}/templates/${t.id}/`);
+      expect(ld.step.map((s: { position: number }) => s.position)).toEqual(t.phases.map((_, n) => n + 1));
       expect(html).not.toMatch(/\*\*/);
     });
 
