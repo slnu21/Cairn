@@ -32,7 +32,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("흐름 지도를 그림으로 바꾸지 못했습니다"));
+    image.onerror = () => reject(new Error("그림으로 바꾸지 못했습니다"));
     image.src = url;
   });
 }
@@ -46,11 +46,18 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  */
 export async function svgToPng(svg: SVGSVGElement, scale = 2): Promise<Uint8Array> {
   const { width, height } = svgSize(svg);
+  return new Uint8Array(await (await svgTextToPngBlob(serializeSvg(svg), width, height, scale)).arrayBuffer());
+}
+
+/**
+ * SVG 문자열(`core/ganttSvg` 처럼 화면에 없는 그림) → PNG Blob. 클립보드는 Blob 을, 파일 저장은 바이트를 쓴다.
+ */
+export async function svgTextToPngBlob(svgText: string, width: number, height: number, scale = 2): Promise<Blob> {
   const capped = Math.min(scale, Math.sqrt(MAX_PIXELS / (width * height)));
   const s = Math.max(1, capped);
 
   const url = URL.createObjectURL(
-    new Blob([serializeSvg(svg)], { type: "image/svg+xml;charset=utf-8" }),
+    new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }),
   );
   try {
     const image = await loadImage(url);
@@ -66,7 +73,7 @@ export async function svgToPng(svg: SVGSVGElement, scale = 2): Promise<Uint8Arra
 
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("PNG 로 바꾸지 못했습니다");
-    return new Uint8Array(await blob.arrayBuffer());
+    return blob;
   } finally {
     URL.revokeObjectURL(url);
   }

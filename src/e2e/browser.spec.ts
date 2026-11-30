@@ -936,3 +936,27 @@ test("Ctrl+휠을 한 프레임에 여러 번 굴려도 굴린 만큼 확대된�
   // 주(8px/일) → 상한 32px/일 = 약 4배. 예전엔 이벤트마다 옛 배율에서 계산돼 1.2배에 그쳤다
   expect(ratio).toBeGreaterThan(3.5);
 });
+test("일정표 그림 — PNG 로 저장되고, 클립보드에도 그림으로 들어간다", async ({ page, context }) => {
+  // 저장: PNG 서명 + 2배 해상도
+  await fileMenu(page);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: /일정표 그림 저장/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/-일정표-\d{4}-\d{2}-\d{2}\.png$/);
+  const png = await readFile((await download.path())!);
+  expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  expect(width).toBeGreaterThan(1500); // 그림 폭 × 2
+  expect(height).toBeGreaterThan(800);
+  if (process.env.CAIRN_SHOT_DIR) await download.saveAs(`${process.env.CAIRN_SHOT_DIR}/gantt.png`);
+
+  // 복사: 클립보드에서 다시 읽으면 image/png
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await fileMenu(page);
+  await page.getByRole("menuitem", { name: /일정표 그림 복사/ }).click();
+  await expect(page.getByText(/그림을 복사했습니다/)).toBeVisible();
+  const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
+  expect(types).toContain("image/png");
+});

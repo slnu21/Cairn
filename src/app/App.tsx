@@ -18,6 +18,7 @@ import { findBuiltInTemplate } from "./core/templates";
 import { isWebPage, takeTemplateParam } from "./web/page";
 import { scheduleCsv } from "./core/csv";
 import { wbsXlsx } from "./core/xlsx";
+import { ganttSvg } from "./core/ganttSvg";
 import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
@@ -67,7 +68,7 @@ import { SaveTemplateDialog } from "./view/dialogs/SaveTemplateDialog";
 import { DraftInput } from "./view/DraftInput";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { printHtml } from "./view/export/print";
-import { serializeSvg, svgToPng } from "./view/export/svgImage";
+import { serializeSvg, svgTextToPngBlob, svgToPng } from "./view/export/svgImage";
 import { FLOW_MAP_LABEL, FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
 import { presetFor, ZOOM_LEVELS } from "./view/flow/scale";
@@ -697,6 +698,52 @@ export function App() {
     }
   };
 
+  /**
+   * 일정표 그림 — 엑셀 WBS 와 같은 모델을 종이에 맞춰 그린 한 장(`core/ganttSvg`). 화면을 찍지 않으므로
+   * 지금 보는 탭·배율과 상관없이 같은 그림이 나온다.
+   */
+  const ganttPng = async (): Promise<Blob> => {
+    const img = ganttSvg(doc, result, { today });
+    return svgTextToPngBlob(img.svg, img.width, img.height);
+  };
+
+  const exportGanttImage = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const bytes = new Uint8Array(await (await ganttPng()).arrayBuffer());
+      const saved = await adapter.saveBinary(
+        { path: null, suggestedName: toExportFileName(doc.project.name, VIEW_LABEL.timeline.ko, "png", today) },
+        bytes,
+        IMAGE_FILE,
+      );
+      if (saved) setNote({ kind: "ok", text: `${VIEW_LABEL.timeline.ko} 그림을 PNG 로 저장했습니다` });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  /** 클립보드로 — PPT·메신저에 바로 붙여넣기. 클립보드를 못 쓰는 환경이면 저장을 권한다. */
+  const copyGanttImage = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+        throw new Error("이 환경에서는 그림을 클립보드에 넣을 수 없습니다 — '그림 저장'을 쓰세요");
+      }
+      // Promise 를 그대로 넘긴다 — 그림을 만드는 동안 클릭의 사용자 활성화가 끊겨도 쓰기가 막히지 않는다
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": ganttPng() })]);
+      setNote({ kind: "ok", text: `${VIEW_LABEL.timeline.ko} 그림을 복사했습니다 — PPT·메신저에 붙여넣으세요` });
+    } catch (e) {
+      const msg = (e as Error).message;
+      setNote({ kind: "bad", text: msg.includes("그림") ? msg : `그림을 복사하지 못했습니다 — '그림 저장'을 쓰세요 (${msg})` });
+    } finally {
+      busy.current = false;
+    }
+  };
+
   const exportFlowImage = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -904,6 +951,8 @@ export function App() {
     [TERM.baseline, doc.baseline ? `지금 ${doc.baseline.label ?? doc.baseline.savedAt} — 다시 잡기·이름·지우기` : "지금 계획을 얼려 두고 뒤에 견줍니다", () => openMenu("baseline")],
     ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
     ["엑셀 WBS (xlsx)", "업무·담당·날짜와 색칠한 일정 칸 — 보고·공유용", () => void exportXlsx()],
+    [`${VIEW_LABEL.timeline.ko} 그림 복사`, "PPT·메신저에 바로 붙여넣기", () => void copyGanttImage()],
+    [`${VIEW_LABEL.timeline.ko} 그림 저장 (PNG)`, "보고서·문서에 넣을 한 장", () => void exportGanttImage()],
     ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
     [VIEW_LABEL.board.ko, "여러 .cairn 파일을 한 표로 봅니다", () => setView("board")],
     ["예시 열기", "내장 예시 프로젝트", reset],

@@ -96,6 +96,9 @@ export function excelSerial(date: PlainDate): number {
   return toEpochDay(date) + 25569;
 }
 
+/** 시트 왼쪽 고정 열 수 — 그 뒤가 간트 칸이다. `ganttSvg` 가 칸을 읽을 때 쓴다. */
+export const WBS_FIXED_COLUMNS = 14;
+
 const FIXED = [
   { label: "WBS", width: 6 },
   { label: "단계 · 활동", width: 30 },
