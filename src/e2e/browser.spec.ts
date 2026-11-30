@@ -884,3 +884,20 @@ test("흐름도의 짧은 활동은 이름을 바깥에 다 쓴다 — 노드 �
   const node = page.locator('[data-activity-id][aria-label^="기술 검토·업체 선정"]');
   await expect(node.locator("text").first()).toHaveText("기술 검토·업체 선정");
 });
+
+test("연결 관계는 실제 이름이 든 문장으로 보이고, SF 는 새로 고르지 않는다 (이슈 #4)", async ({ page }) => {
+  await go(page, "흐름도");
+  // 예시의 L02: 현장 현황 조사 → 검사 요구사항 정의, 시작해야 시작 +5
+  await select(page, "검사 요구사항 정의");
+  await page.locator("aside").getByRole("button", { name: /시작해야 시작/ }).click();
+  await expect(page.getByTestId("link-sentence")).toHaveText(
+    "‘현장 현황 조사’가 시작하고 5일 뒤에야 ‘검사 요구사항 정의’를 시작할 수 있습니다",
+  );
+  // SF 는 새로 고르는 목록에 없다
+  await expect(page.locator("aside").getByRole("button", { name: "시작해야 끝남" })).toHaveCount(0);
+  // 끝나야 끝남으로 바꾸면 문장도 따라 바뀐다
+  await page.locator("aside").getByRole("button", { name: "끝나야 끝남", exact: true }).click();
+  await expect(page.getByTestId("link-sentence")).toHaveText(
+    "‘현장 현황 조사’가 끝나고 5일 뒤에야 ‘검사 요구사항 정의’를 끝낼 수 있습니다",
+  );
+});

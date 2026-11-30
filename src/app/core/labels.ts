@@ -49,13 +49,66 @@ export const KIND_HINT: Record<ActivityKind, string> = {
   gate: "통과 조건을 갖는 승인 관문. 조건을 다 못 채워도 막지는 않는다",
 };
 
-/** 관계 유형. 코드(`FS`)만 보이면 뜻을 모르므로 라벨을 늘 함께 보인다. */
+/**
+ * 관계 유형. 코드(`FS`)만 보이면 뜻을 모르므로 라벨을 늘 함께 보인다.
+ *
+ * **"선행이 ~해야 후행을 ~할 수 있다"** 꼴로 앞말은 선행, 뒷말은 후행이다(2026-11-30, 이슈 #4).
+ * 예전 `같이 시작`·`같이 끝남` 은 동시에 한다는 말로 읽혔는데, 실제로는 "선행이 시작해야 후행도
+ * 시작할 수 있다"(후행은 더 늦어도 된다)는 제약이다 — 이름이 동작과 달랐다.
+ */
 export const LINK_TYPE_LABEL: Record<LinkType, string> = {
-  FS: "끝나면 시작",
-  SS: "같이 시작",
-  FF: "같이 끝남",
-  SF: "시작하면 끝냄",
+  FS: "끝나야 시작",
+  SS: "시작해야 시작",
+  FF: "끝나야 끝남",
+  SF: "시작해야 끝남",
 };
+
+/** 이 유형이 왜 있나 — 고를 때 보이는 한 줄. */
+export const LINK_TYPE_HINT: Record<LinkType, string> = {
+  FS: "앞 일의 결과물이 있어야 다음 일을 할 수 있을 때. 대부분의 연결이 이것이다",
+  SS: "앞 일이 시작돼야 다음 일도 시작할 수 있을 때 — 겹쳐서 진행. 간격으로 '시작하고 며칠 뒤'를 준다",
+  FF: "앞 일이 끝나야 다음 일도 끝낼 수 있을 때 — 예: 개발이 끝나야 문서화도 마무리된다",
+  SF: "앞 일이 시작돼야 다음 일을 끝낼 수 있을 때 — 교대·인수인계. 거의 쓰지 않는다",
+};
+
+/**
+ * 연결을 새로 고를 때 보일 유형. `SF` 는 실무에서 거의 안 쓰면서 고르는 사람만 헷갈리게 하므로
+ * 숨긴다 — 이미 `SF` 인 연결에서만 보인다(파일은 그대로 열린다).
+ */
+export function offeredLinkTypes(current: LinkType): LinkType[] {
+  const base: LinkType[] = ["FS", "SS", "FF"];
+  return current === "SF" ? [...base, "SF"] : base;
+}
+
+/** 받침이 있으면 `withFinal`, 없으면 `without`. 모르면(영문 등) `이(가)` 꼴. 닫는 괄호·따옴표는 건너뛴다. */
+export function josa(word: string, withFinal: string, without: string): string {
+  const trimmed = word.replace(/[\s)\]}"'’”]+$/u, "");
+  const last = trimmed.charCodeAt(trimmed.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? withFinal : without;
+  const ch = trimmed.slice(-1);
+  if (/[013678]/.test(ch)) return withFinal; // 영·일·삼·육·칠·팔
+  if (/[2459]/.test(ch)) return without; // 이·사·오·구
+  return `${withFinal}(${without})`;
+}
+
+/**
+ * 연결 하나를 문장으로. 이름만으로는 유형을 알기 어려워 **실제 활동 이름이 든 문장**을 함께 보인다.
+ * 예: ‘업체 선정’이 끝나고 3일 뒤에야 ‘구매 품의’를 시작할 수 있습니다.
+ */
+export function describeLink(fromName: string, toName: string, type: LinkType, lag: number): string {
+  const fromStart = type[0] === "S";
+  const toStart = type[1] === "S";
+  const a = `‘${fromName}’`;
+  const b = `‘${toName}’`;
+  const n = Math.abs(lag);
+  const when =
+    lag === 0
+      ? fromStart ? "시작해야" : "끝나야"
+      : lag > 0
+        ? `${fromStart ? "시작하고" : "끝나고"} ${n}일 뒤에야`
+        : `${fromStart ? "시작하기" : "끝나기"} ${n}일 전부터`;
+  return `${a}${josa(fromName, "이", "가")} ${when} ${b}${josa(toName, "을", "를")} ${toStart ? "시작할" : "끝낼"} 수 있습니다`;
+}
 
 export const REQUIREMENT_LABEL: Record<TemplateRequirement, string> = {
   required: "필수",
