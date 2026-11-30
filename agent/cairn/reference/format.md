@@ -33,7 +33,7 @@ Derived values (ES/EF/float/critical path) are never stored.
 | `name` | string, 필수 | 프로젝트 이름 |
 | `code` | string | 코드 (예: `EQ-2026-014`) |
 | `owner` | string | PM |
-| `anchor.start` | `YYYY-MM-DD`, 필수 | 착수일. 전방 패스의 기준 |
+| `anchor.start` | `YYYY-MM-DD`, 필수 | 프로젝트 시작일(첫 활동의 날 — PoC·사전 테스트 포함). 전방 패스의 기준. 계약·공식 착수는 마일스톤 활동으로 |
 | `calendarId` | string, 필수 | `calendars[].id` 중 하나 |
 | `templateRef` | `{ id, version }` | 어느 템플릿에서 만들었나. 내장 id: `equipment-intro` · `system-integration` · `new-product` · `poc` · `outsourcing` |
 

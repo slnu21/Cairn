@@ -1016,7 +1016,7 @@ export function App() {
 
           {/* 지표 — 계산값은 회청, 결정할 것은 빨강 */}
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <label style={{ ...chip("calc"), gap: 6, padding: "0 4px 0 9px" }} title={`${TERM.start} — 바꾸면 일정 전체가 다시 계산됩니다`}>
+            <label style={{ ...chip("calc"), gap: 6, padding: "0 4px 0 9px" }} title={`${TERM.start} — ${TERM.startHint}`}>
               {TERM.start}
               <input
                 type="date"

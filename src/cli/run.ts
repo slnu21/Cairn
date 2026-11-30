@@ -439,7 +439,7 @@ function cmdShow(args: Args, io: CliIo, today: PlainDate): string {
   }
   const head = [
     `${doc.project.name}${doc.project.code ? ` [${doc.project.code}]` : ""}${doc.project.owner ? ` · ${TERM.owner} ${doc.project.owner}` : ""}`,
-    `착수 ${doc.project.anchor.start} → 종료 예정 ${result.projectFinish} (오늘 ${today})`,
+    `${TERM.start} ${doc.project.anchor.start} → 종료 예정 ${result.projectFinish} (오늘 ${today})`,
     `${TERM.templateItem} ${cov.total}: ${ADOPTION_LABEL.adopted} ${cov.adopted} · ${ADOPTION_LABEL.na} ${cov.na} · ${ADOPTION_LABEL.undecided} ${cov.undecided}`,
   ];
   const alerts = alertsText(doc, result);
@@ -480,7 +480,7 @@ function cmdSchedule(args: Args, io: CliIo, today: PlainDate): string {
   });
   const alerts = alertsText(doc, result);
   return [
-    `착수 ${result.projectStart} → 종료 예정 ${result.projectFinish} (오늘 ${today}, ★ = ${TERM.criticalPath})`,
+    `${TERM.start} ${result.projectStart} → 종료 예정 ${result.projectFinish} (오늘 ${today}, ★ = ${TERM.criticalPath})`,
     "",
     table(["id", "이름", "ES", "EF", "LS", "LF", TERM.float, ""], rows),
     "",
