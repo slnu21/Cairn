@@ -205,12 +205,12 @@ export function NewProjectDialog({
               />
             </label>
 
-            <label style={{ fontSize: 12.5 }}>
+            <label style={{ fontSize: 12.5 }} title={TERM.startHint}>
               <span style={{ display: "block", color: T.ink3, marginBottom: 4 }}>{TERM.start}</span>
               <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={input} />
             </label>
 
-            {/* 고를 것은 이름·착수일·템플릿 셋 — 나머지는 기본값으로 두고 접는다(2026-11-27 검토안 16번).
+            {/* 고를 것은 이름·시작일·템플릿 셋 — 나머지는 기본값으로 두고 접는다(2026-11-27 검토안 16번).
                 접은 줄에 지금 값이 보여서 무엇이 들어가는지 모르고 만들 일은 없다. */}
             <details style={{ fontSize: 12.5, borderTop: `1px solid ${T.ruleFaint}`, paddingTop: 8 }}>
               <summary style={{ cursor: "pointer", color: T.ink2 }}>

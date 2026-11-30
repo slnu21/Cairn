@@ -8,6 +8,7 @@ import {
   LINK_TYPE_LABEL,
   REQUIREMENT_LABEL,
   STATUS_LABEL,
+  TERM,
   VIEW_LABEL,
 } from "./labels";
 
@@ -60,5 +61,12 @@ describe("라벨 사전", () => {
       expect(v.ko).toMatch(/\S/);
       expect(v.en).toMatch(/^[A-Za-z]+$/);
     }
+  });
+});
+
+describe("프로젝트 시작일 (이슈 #1)", () => {
+  it("프로젝트 첫날은 '시작일' — '착수'는 계약·공식 시작이라 PoC 를 앞에 둘 자리가 없어 보였다", () => {
+    expect(TERM.start).toBe("시작일");
+    expect(TERM.startHint).toMatch(/마일스톤/);
   });
 });
