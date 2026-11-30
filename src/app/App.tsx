@@ -10,7 +10,7 @@ import { attention } from "./core/attention";
 import { compareToBaseline } from "./core/baseline";
 import { coverage } from "./core/coverage";
 import { buildDashboard, dashboardTotals, type DashboardEntry, type DashboardRow } from "./core/dashboard";
-import { isPlainDate, todayLocal } from "./core/date";
+import { diffDays, isPlainDate, todayLocal } from "./core/date";
 import type { CairnDoc } from "./core/doc";
 import { inspectExternal, type ExternalChange } from "./core/external";
 import { exampleDoc } from "./core/example";
@@ -68,10 +68,11 @@ import { SaveTemplateDialog } from "./view/dialogs/SaveTemplateDialog";
 import { DraftInput } from "./view/DraftInput";
 import { CoveragePanel } from "./view/coverage/CoveragePanel";
 import { printHtml } from "./view/export/print";
-import { serializeSvg, svgTextToPngBlob, svgToPng } from "./view/export/svgImage";
+import { serializeSvg, svgTextToPngBlob } from "./view/export/svgImage";
+import { flowExportSvg } from "./view/export/flowImage";
 import { FLOW_MAP_LABEL, FlowMap } from "./view/flow/FlowMap";
 import { Inspector } from "./view/flow/Inspector";
-import { presetFor, ZOOM_LEVELS } from "./view/flow/scale";
+import { fitPxPerDay, padDomain, presetFor, ZOOM_LEVELS } from "./view/flow/scale";
 import { ChainEntry } from "./view/flow/ChainEntry";
 import { Palette, type PaletteCommand } from "./view/Palette";
 import { FEATURES } from "./view/features";
@@ -744,18 +745,56 @@ export function App() {
     }
   };
 
+  /**
+   * 흐름도 그림 — 잠시 흐름도로 가서 **전체 기간이 약 2000px 에 들어가는 배율**로, 선택을 풀고 그린 뒤
+   * 단계 이름 칸을 붙여 찍는다(`view/export/flowImage`). 찍고 나면 보던 화면·배율·선택으로 돌아간다.
+   */
+  const captureFlowPng = async (): Promise<Blob> => {
+    const previous = { view, planView, pxPerDay, selectedId };
+    const domain = padDomain(result.projectStart, result.projectFinish);
+    setView("plan");
+    setPlanView("flow");
+    setSelectedId(null);
+    setPxPerDay(fitPxPerDay(diffDays(domain.start, domain.end) + 1));
+    try {
+      await nextPaint();
+      await nextPaint();
+      const svg = document.querySelector<SVGSVGElement>(`svg[aria-label="${FLOW_MAP_LABEL}"]`);
+      if (!svg) throw new Error(`${TERM.flowMap}를 찾지 못했습니다`);
+      const img = flowExportSvg(svg);
+      return await svgTextToPngBlob(img.svg, img.width, img.height);
+    } finally {
+      setView(previous.view);
+      setPlanView(previous.planView);
+      setPxPerDay(previous.pxPerDay);
+      setSelectedId(previous.selectedId);
+    }
+  };
+
+  const copyFlowImage = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setMenu(null);
+    try {
+      if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+        throw new Error(`이 환경에서는 그림을 클립보드에 넣을 수 없습니다 — '${TERM.flowMap} 그림 저장'을 쓰세요`);
+      }
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": captureFlowPng() })]);
+      setNote({ kind: "ok", text: `${TERM.flowMap} 그림을 복사했습니다 — PPT·메신저에 붙여넣으세요` });
+    } catch (e) {
+      const msg = (e as Error).message;
+      setNote({ kind: "bad", text: msg.includes("그림") ? msg : `그림을 복사하지 못했습니다 — '그림 저장'을 쓰세요 (${msg})` });
+    } finally {
+      busy.current = false;
+    }
+  };
+
   const exportFlowImage = async () => {
     if (busy.current) return;
     busy.current = true;
     setMenu(null);
     try {
-      const { svg, restore } = await borrowFlowSvg();
-      if (!svg) {
-        restore();
-        throw new Error(`${TERM.flowMap}를 찾지 못했습니다`);
-      }
-      const bytes = await svgToPng(svg);
-      restore();
+      const bytes = new Uint8Array(await (await captureFlowPng()).arrayBuffer());
       const saved = await adapter.saveBinary(
         { path: null, suggestedName: toExportFileName(doc.project.name, TERM.flowMap, "png", today) },
         bytes,
@@ -953,6 +992,8 @@ export function App() {
     ["엑셀 WBS (xlsx)", "업무·담당·날짜와 색칠한 일정 칸 — 보고·공유용", () => void exportXlsx()],
     [`${VIEW_LABEL.timeline.ko} 그림 복사`, "PPT·메신저에 바로 붙여넣기", () => void copyGanttImage()],
     [`${VIEW_LABEL.timeline.ko} 그림 저장 (PNG)`, "보고서·문서에 넣을 한 장", () => void exportGanttImage()],
+    [`${TERM.flowMap} 그림 복사`, "관계가 보이는 그림, 단계 이름 포함", () => void copyFlowImage()],
+    [`${TERM.flowMap} 그림 저장 (PNG)`, "전체 기간을 한 장에", () => void exportFlowImage()],
     ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
     [VIEW_LABEL.board.ko, "여러 .cairn 파일을 한 표로 봅니다", () => setView("board")],
     ["예시 열기", "내장 예시 프로젝트", reset],

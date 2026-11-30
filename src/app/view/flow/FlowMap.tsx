@@ -506,6 +506,34 @@ export function FlowMap(props: FlowMapProps) {
             </pattern>
           </defs>
 
+          {/* 그림으로 내보낼 때만 쓰는 단계 이름 칸(화면에서는 숨김). 화면의 거터는 SVG 밖 HTML 이라 그림에
+              빠졌다 — `view/export/flowImage` 가 이 그룹을 꺼내 그림 왼쪽에 붙인다. 좌표는 거터 기준(0~GUTTER_WIDTH). */}
+          <g data-export-gutter="" display="none">
+            <rect x={0} y={0} width={GUTTER_WIDTH} height={svgHeight} fill={T.surface} />
+            <text x={12} y={HEADER_HEIGHT + GATE_LANE - 9} fontSize={11} fill={T.ink3}>
+              게이트
+            </text>
+            {bands.map((band) => {
+              const phase = doc.phases.find((p) => p.id === band.phaseId)!;
+              const inPhase = doc.activities.filter((a) => a.phaseId === phase.id && a.adoption === "adopted");
+              const done = inPhase.filter((a) => a.status === "done").length;
+              return (
+                <g key={band.phaseId}>
+                  <rect x={0} y={band.y} width={GUTTER_WIDTH} height={band.h} fill={phase.color} opacity={0.06} />
+                  <rect x={0} y={band.y} width={4} height={band.h} fill={phase.color} />
+                  <text x={12} y={band.y + 26} fontSize={12.5} fontWeight={700} fill={phase.color}>
+                    {clipText(phase.name, GUTTER_WIDTH - 20, 12.5)}
+                  </text>
+                  <text x={12} y={band.y + 44} fontSize={11} fill={T.ink3}>
+                    {done} / {inPhase.length} 완료
+                  </text>
+                  <line x1={0} y1={band.y + band.h} x2={GUTTER_WIDTH} y2={band.y + band.h} stroke={T.ruleFaint} />
+                </g>
+              );
+            })}
+            <line x1={GUTTER_WIDTH - 0.5} y1={0} x2={GUTTER_WIDTH - 0.5} y2={svgHeight} stroke={T.rule} />
+          </g>
+
           {/* 월 눈금 */}
           {monthTicks(scale).map((tick, i) => (
             <g key={tick.date}>
