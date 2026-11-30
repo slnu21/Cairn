@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlainDate } from "../../core/date";
 import type { CairnDoc } from "../../core/doc";
 import { ADOPTION_LABEL } from "../../core/labels";
+import { planGroups } from "../../core/planOrder";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
 import { resizeHandle } from "../flow/layout";
@@ -140,13 +141,10 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
   }, [scale, today]);
 
   const rows: Array<{ kind: "phase"; id: string; name: string; color: string } | { kind: "activity"; id: string }> = [];
-  for (const phase of [...doc.phases].sort((a, b) => a.order - b.order)) {
-    const inPhase = result.order.filter(
-      (id) => doc.activities.find((a) => a.id === id)?.phaseId === phase.id,
-    );
-    if (inPhase.length === 0) continue;
+  // 단계 → 시작일 순(`core/planOrder`) — 표·CSV·엑셀과 같은 순서
+  for (const { phase, ids } of planGroups(doc, result)) {
     rows.push({ kind: "phase", id: phase.id, name: phase.name, color: phase.color });
-    for (const id of inPhase) rows.push({ kind: "activity", id });
+    for (const id of ids) rows.push({ kind: "activity", id });
   }
 
   const todayX = scale.x(today);
