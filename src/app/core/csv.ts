@@ -9,6 +9,7 @@
 
 import type { CairnDoc } from "./doc";
 import { ADOPTION_LABEL, BASIS_LABEL, SCHEDULE_COLUMN, STATUS_LABEL, TERM } from "./labels";
+import { planOrder } from "./planOrder";
 import type { ScheduleResult } from "./schedule";
 
 export const CSV_BOM = "﻿";
@@ -40,7 +41,8 @@ export function scheduleCsv(doc: CairnDoc, result: ScheduleResult): string {
     TERM.actualStart,
     TERM.actualFinish,
   ];
-  const rows = result.order.flatMap((id) => {
+  // 단계 → 시작일 순(`core/planOrder`). 예전엔 위상 정렬 그대로라 단계가 뒤섞였다
+  const rows = planOrder(doc, result).flatMap((id) => {
     const a = byId.get(id);
     const s = result.byId[id];
     if (!a || !s) return [];

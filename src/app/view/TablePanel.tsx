@@ -8,6 +8,7 @@ import type { CoverageResult } from "../core/coverage";
 import { undecidedRows } from "../core/coverage";
 import type { CairnDoc } from "../core/doc";
 import { ADOPTION_LABEL, BASIS_LABEL, SCHEDULE_COLUMN, TERM } from "../core/labels";
+import { planOrder } from "../core/planOrder";
 import type { ScheduleResult } from "../core/schedule";
 import { T } from "./theme";
 
@@ -106,7 +107,7 @@ export function TablePanel({ doc, result, coverage, diff, selectedId, onSelect }
             </tr>
           </thead>
           <tbody>
-            {result.order.map((id) => {
+            {planOrder(doc, result).map((id) => {
               const a = doc.activities.find((x) => x.id === id)!;
               const s = result.byId[id];
               const b = baseRow.get(id);

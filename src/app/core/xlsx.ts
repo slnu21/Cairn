@@ -13,6 +13,7 @@ import { calendarOf, type CairnDoc } from "./doc";
 import { isWorkday } from "./calendar";
 import { addDays, diffDays, toEpochDay, weekdayIndex, type PlainDate } from "./date";
 import { ADOPTION_LABEL, BASIS_LABEL, STATUS_LABEL, TERM } from "./labels";
+import { planGroups } from "./planOrder";
 import type { ScheduleResult } from "./schedule";
 import { zip } from "./zip";
 
@@ -152,11 +153,9 @@ export function wbsSheet(doc: CairnDoc, result: ScheduleResult, opts: WbsOptions
 
   const rows: Cell[][] = [title, months, head];
   const byId = new Map(doc.activities.map((a) => [a.id, a]));
-  const phases = [...doc.phases].sort((a, b) => a.order - b.order);
 
-  phases.forEach((phase, pi) => {
-    const ids = result.order.filter((id) => byId.get(id)?.phaseId === phase.id && result.byId[id]);
-    if (ids.length === 0) return;
+  // 단계 → 시작일 순(`core/planOrder`) — 표·CSV·일정표와 같은 순서
+  planGroups(doc, result).forEach(({ phase, ids }, pi) => {
     const color = hex(phase.color);
     const light = tint(color, 0.72);
     const pStart = ids.map((id) => result.byId[id].es).reduce((a, b) => (a < b ? a : b));

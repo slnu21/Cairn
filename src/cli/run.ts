@@ -18,6 +18,7 @@ import { setAdoption, setGateCriterion, instantiateTemplateItem, DecisionError }
 import { DocError, type Activity, type ActivityStatus, type Adoption, type CairnDoc, type LinkType } from "../app/core/doc";
 import { addActivity, addLink, updateActivity, updateDeliverable, type ActivityPatch } from "../app/core/edit";
 import { ADOPTION_LABEL, BASIS_LABEL, KIND_LABEL, REQUIREMENT_LABEL, STATUS_LABEL, TERM } from "../app/core/labels";
+import { planOrder } from "../app/core/planOrder";
 import { schedule, type ScheduleResult } from "../app/core/schedule";
 import { blankProject, instantiateProject, type ProjectTemplate } from "../app/core/template";
 import { BUILT_IN_TEMPLATES, findBuiltInTemplate } from "../app/core/templates";
@@ -473,7 +474,8 @@ function cmdSchedule(args: Args, io: CliIo, today: PlainDate): string {
       2,
     )}\n`;
   }
-  const rows = result.order.map((id) => {
+  // 사람이 읽는 표는 단계 → 시작일 순(`core/planOrder`). --json 은 계산 순서(위상) 그대로
+  const rows = planOrder(doc, result).map((id) => {
     const a = byId.get(id)!;
     const s = result.byId[id];
     return [id, a.name, s.es, s.ef, s.ls, s.lf, s.critical ? `${s.totalFloat} ★` : String(s.totalFloat), s.finished ? "실적" : s.started ? "착수" : ""];
