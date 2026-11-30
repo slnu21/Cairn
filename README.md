@@ -38,6 +38,7 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **게이트** — 통과 조건을 다 못 채워도 막지는 않습니다. 대신 미충족 상태가 계속 남습니다.
 - **연결 4종** — 끝나야 시작 · 시작해야 시작 · 끝나야 끝남 · 시작해야 끝남. 고르면 "‘A’가 끝나야 ‘B’를 시작할 수 있습니다"처럼 실제 이름으로 된 문장이 보이고, 흐름도의 선도 시작(왼쪽 끝)·종료(오른쪽 끝) 자리에 붙습니다.
 - **엑셀 WBS** — 번호·업무·담당·날짜 열과 단계 색으로 칠한 일정 칸을 `.xlsx` 한 장으로 내보냅니다. CSV 도 됩니다.
+- **그림 복사·저장** — 일정표와 흐름도(단계 이름 포함)를 PNG 로 저장하거나 복사해 PPT·메신저에 바로 붙여넣습니다.
 - **템플릿 편집** — 내장 템플릿 5종으로 시작하고, 점검 화면에서 표준 항목(조건·요령·산출물까지)을 직접 고칩니다. 지금 프로젝트를 템플릿으로 저장하면 **보관함**에 남아 다음 프로젝트에 바로 보이고, 프로젝트 고유 활동을 표준 항목으로 올릴 수 있습니다.
 - **표준 개정 전파** — 표준이 바뀌면 그 표준에서 나온 프로젝트의 점검 화면이 다른 항목을 알려 주고, 항목별로 받아들입니다. 추가된 항목은 미정으로 들어옵니다.
 - **캘린더** — 주간 근무 패턴과 휴일. 한국 공휴일(대체공휴일 포함)을 한 번에 넣습니다.
@@ -117,6 +118,7 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Gates** — unmet criteria never block progress; they stay visible until they are met.
 - **Four link types** — finish-to-start, start-to-start, finish-to-finish, start-to-finish, each explained with a sentence using the real activity names; flow-map edges attach at the start (left) or finish (right) end accordingly.
 - **Excel WBS** — export numbered tasks, owners and dates with phase-colored schedule cells as a single `.xlsx`. CSV too.
+- **Copy / save images** — the Gantt and the flow map (with phase names) as PNG, or straight to the clipboard for slides and chat.
 - **Template editing** — start from five built-in templates, then edit standard items (condition, guidance, deliverables) in the checklist view. Saving a project as a template keeps it in a **library** that the new-project dialog always shows; project-specific activities can be promoted to standard items.
 - **Standard propagation** — when a template changes, projects made from it see the differences in the checklist view and accept them item by item. Added items arrive undecided.
 - **Calendar** — weekly pattern and holidays, with Korean public holidays (substitute days included) one click away.
