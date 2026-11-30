@@ -917,3 +917,22 @@ test("엑셀 WBS(xlsx)로 내보낸다 — 표와 같은 활동 수, 엑셀이 �
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   expect(activityRows.length).toBe(await page.locator("table").first().locator("tbody tr").count());
 });
+test("Ctrl+휠을 한 프레임에 여러 번 굴려도 굴린 만큼 확대된다 — 옛 배율에서 계산돼 버려지지 않는다", async ({ page }) => {
+  await go(page, "흐름도");
+  const ratio = await page.evaluate(async () => {
+    const svg = document.querySelector('svg[aria-label^="프로젝트"]')!;
+    const el = svg.closest('div[style*="overflow: auto"]') as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    const w0 = Number(svg.getAttribute("width"));
+    // 고해상도 휠·터치패드처럼 한 프레임에 8번 × 5 프레임(합계 deltaY −1000 — 한계까지 가고도 남는다)
+    for (let f = 0; f < 5; f++) {
+      for (let k = 0; k < 8; k++) {
+        el.dispatchEvent(new WheelEvent("wheel", { deltaY: -25, ctrlKey: true, clientX: rect.left + 700, clientY: rect.top + 300, bubbles: true, cancelable: true }));
+      }
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    }
+    return Number(document.querySelector('svg[aria-label^="프로젝트"]')!.getAttribute("width")) / w0;
+  });
+  // 주(8px/일) → 상한 32px/일 = 약 4배. 예전엔 이벤트마다 옛 배율에서 계산돼 1.2배에 그쳤다
+  expect(ratio).toBeGreaterThan(3.5);
+});

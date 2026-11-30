@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { anchorScroll, viewCenter, wheelZoom } from "./scale";
+import { anchorScroll, MAX_PX_PER_DAY, MIN_PX_PER_DAY, viewCenter, wheelZoom } from "./scale";
 
 /**
  * Ctrl+휠(트랙패드 핀치도 ctrlKey 로 온다)로 배율을 바꾼다. 포인터 아래 날짜가 제자리에 머문다.
@@ -26,22 +26,50 @@ export function useWheelZoom(
   latest.current = { pxPerDay, onZoom, offset };
   const shown = useRef(pxPerDay);
 
+  /**
+   * 한 프레임 동안 들어온 휠을 모은다(2026-11-30). 예전엔 이벤트마다 배율을 바꿨는데, 고해상도 휠·터치패드는
+   * 한 프레임에 이벤트를 여러 개 보낸다 — 다시 그리기 전의 이벤트는 모두 **옛 배율에서** 계산되어 마지막
+   * 하나만 남았다(8번 굴려 1번 분량, "굴려도 반응이 없다"). 그리고 이벤트마다 앱 전체를 다시 그렸다.
+   * 이제 deltaY 를 더해 두었다가 프레임마다 한 번만 적용한다. 반올림 때문에 배율이 안 바뀐 작은 양은 버리지 않고 이어 쌓는다.
+   */
+  const acc = useRef<{ delta: number; pointerX: number; frame: number | null }>({ delta: 0, pointerX: 0, frame: null });
+
   // React 의 onWheel 은 passive 라 브라우저 확대를 막지 못한다 — 직접 단다.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
+    const flush = () => {
+      const a = acc.current;
+      a.frame = null;
       const { pxPerDay: current, onZoom: zoom, offset: off } = latest.current;
-      if (!e.ctrlKey || !zoom) return;
-      e.preventDefault();
-      const next = wheelZoom(current, e.deltaY);
-      if (next === current) return;
-      const pointerX = e.clientX - el.getBoundingClientRect().left;
-      pendingScroll.current = anchorScroll(el.scrollLeft, pointerX, off, current, next);
+      if (!zoom) {
+        a.delta = 0;
+        return;
+      }
+      const next = wheelZoom(current, a.delta);
+      if (next === current) {
+        // 한계에 닿았으면 더 쌓을 이유가 없다. 아니면 다음 휠과 합쳐 한 걸음이 되게 남긴다
+        if (current <= MIN_PX_PER_DAY || current >= MAX_PX_PER_DAY) a.delta = 0;
+        return;
+      }
+      a.delta = 0;
+      pendingScroll.current = anchorScroll(el.scrollLeft, a.pointerX, off, current, next);
       zoom(next);
     };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || !latest.current.onZoom) return;
+      e.preventDefault();
+      const a = acc.current;
+      a.delta += e.deltaY;
+      a.pointerX = e.clientX - el.getBoundingClientRect().left;
+      if (a.frame === null) a.frame = requestAnimationFrame(flush);
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      if (acc.current.frame !== null) cancelAnimationFrame(acc.current.frame);
+      acc.current.frame = null;
+    };
   }, [scrollRef]);
 
   useLayoutEffect(() => {
