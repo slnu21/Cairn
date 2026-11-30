@@ -14,6 +14,7 @@ import type { CairnDoc } from "../../core/doc";
 import { ADOPTION_LABEL } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ScheduleResult } from "../../core/schedule";
+import { resizeHandle } from "../flow/layout";
 import { createScale, monthTicks, padDomain } from "../flow/scale";
 import { usePan, useWheelZoom } from "../flow/viewport";
 import { T } from "../theme";
@@ -279,7 +280,9 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
         // 끌린 막대만 움직이면 "이게 밀리면 다 밀린다"가 보이지 않는다.
         const shown = after ?? s;
         const x = scale.x(shown.es);
-        const w = Math.max(6, scale.span(shown.es, shown.ef));
+        // 폭은 날짜 그대로 — 최소 폭을 깔면 같은 날 끝나는 막대의 끝이 어긋난다(이슈 #2)
+        const w = scale.span(shown.es, shown.ef);
+        const handle = resizeHandle(x, w, RESIZE_HANDLE);
         // 미결정은 선·후행이 없어 총여유가 프로젝트 끝까지로 잡힌다. 그 폭을 그리면
         // 화면이 빗금으로 덮이고, 라벨까지 그만큼 밀려 화면 밖으로 나간다.
         const ghost = !undecided && shown.totalFloat > 0 ? shown.totalFloat * pxPerDay * 1.4 : 0;
@@ -346,7 +349,7 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                     position: "absolute",
                     left: scale.x(s.es),
                     top: 7,
-                    width: Math.max(6, scale.span(s.es, s.ef)),
+                    width: scale.span(s.es, s.ef),
                     height: 16,
                     borderRadius: 3,
                     border: `1px dashed ${T.ghost}`,
@@ -398,9 +401,9 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
                   title="끌어서 기간 바꾸기 (Esc 취소)"
                   style={{
                     position: "absolute",
-                    left: x + w - RESIZE_HANDLE,
+                    left: handle.x,
                     top: 7,
-                    width: RESIZE_HANDLE + 3,
+                    width: handle.width,
                     height: 16,
                     cursor: "ew-resize",
                     touchAction: "none",

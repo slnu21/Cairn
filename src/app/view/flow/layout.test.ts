@@ -7,12 +7,14 @@ import {
   layoutFlow,
   LABEL_GAP,
   LABEL_INSET,
-  MIN_NODE_WIDTH,
+  MILESTONE_WIDTH,
   NODE_HEIGHT,
+  nodeWidth,
   OUTSIDE_LABEL_MAX,
   handleCenter,
   occupiedEnd,
   placeLabel,
+  resizeHandle,
   ROW_HEIGHT,
 } from "./layout";
 import { createScale } from "./scale";
@@ -72,7 +74,7 @@ describe("트랙 배치", () => {
     expect(layout.nodes.B.y - layout.nodes.A.y).toBe(ROW_HEIGHT);
   });
 
-  it("최소 너비를 적용한다 — 이름을 몇 글자는 읽어야 한다", () => {
+  it("폭은 날짜 그대로 — 하루짜리는 하루만큼(최소 폭 없음, 이슈 #2)", () => {
     const layout = layoutFlow({
       phases: [phase("P", 1)],
       activities: [act("A")],
@@ -80,12 +82,31 @@ describe("트랙 배치", () => {
       scale,
       topOffset: 0,
     });
-    expect(layout.nodes.A.w).toBe(MIN_NODE_WIDTH);
+    expect(layout.nodes.A.w).toBe(10);
     expect(layout.nodes.A.h).toBe(NODE_HEIGHT);
   });
 
-  it("겹침은 그려지는 폭으로 판정한다 — 최소 너비가 만든 겹침도 트랙을 나눈다", () => {
-    // 실제로는 안 겹치지만(7/1~7/2, 7/4~7/5) 최소 너비 78px 때문에 그림에서는 겹친다
+  it("같은 날 끝나면 같은 x 에서 끝난다 — 길이가 달라도", () => {
+    const layout = layoutFlow({
+      phases: [phase("P", 1), phase("Q", 2)],
+      activities: [act("A"), act("B", "Q")],
+      scheduleById: { A: sched("2026-07-01", "2026-07-20"), B: sched("2026-07-20", "2026-07-20") },
+      scale,
+      topOffset: 0,
+    });
+    const end = (n: { x: number; w: number }) => n.x + n.w;
+    expect(end(layout.nodes.B)).toBe(end(layout.nodes.A));
+    expect(end(layout.nodes.A)).toBe(scale.x("2026-07-21"));
+  });
+
+  it("마일스톤은 기간이 없어 고정 폭", () => {
+    expect(nodeWidth("milestone", sched("2026-07-01", "2026-07-01"), scale)).toBe(MILESTONE_WIDTH);
+    expect(nodeWidth("task", sched("2026-07-01", "2026-07-03"), scale)).toBe(30);
+    expect(nodeWidth("gate", sched("2026-07-01", "2026-07-01"), scale)).toBe(10);
+  });
+
+  it("날짜로 안 겹치는 짧은 활동은 같은 트랙에 놓인다", () => {
+    // 7/1~7/2(x 0~20), 7/4~7/5(x 30~50) — 예전엔 최소 폭 78px 때문에 줄이 갈렸다
     const layout = layoutFlow({
       phases: [phase("P", 1)],
       activities: [act("A"), act("B")],
@@ -93,7 +114,7 @@ describe("트랙 배치", () => {
       scale,
       topOffset: 0,
     });
-    expect(layout.nodes.B.track).toBe(1);
+    expect(layout.nodes.B.track).toBe(0);
   });
 
   it("일정이 없는 활동(해당없음)은 배치하지 않는다", () => {
@@ -182,12 +203,17 @@ describe("이름표 자리", () => {
   });
 
   it("안 들어가면 바깥 — 이름 폭만큼, 너무 길면 최대 폭에서 자른다", () => {
-    expect(placeLabel(MIN_NODE_WIDTH, { width: 90, reserve: 0 })).toEqual({ outside: true, width: 90 });
-    expect(placeLabel(MIN_NODE_WIDTH, { width: 400, reserve: 0 })).toEqual({ outside: true, width: OUTSIDE_LABEL_MAX });
+    expect(placeLabel(78, { width: 90, reserve: 0 })).toEqual({ outside: true, width: 90 });
+    expect(placeLabel(78, { width: 400, reserve: 0 })).toEqual({ outside: true, width: OUTSIDE_LABEL_MAX });
   });
 
   it("재는 함수가 없으면 늘 안쪽(예전 동작)", () => {
-    expect(placeLabel(MIN_NODE_WIDTH, undefined)).toEqual({ outside: false, width: MIN_NODE_WIDTH - LABEL_INSET });
+    expect(placeLabel(78, undefined)).toEqual({ outside: false, width: 78 - LABEL_INSET });
+  });
+
+  it("노드가 여백보다 좁아도 폭이 음수가 되지 않는다", () => {
+    expect(placeLabel(5, undefined)).toEqual({ outside: false, width: 0 });
+    expect(placeLabel(5, { width: 30, reserve: 0 })).toEqual({ outside: true, width: 30 });
   });
 
   it("⊕ 손잡이는 바깥 이름표 뒤에 온다 — 이름을 가리지 않는다", () => {
@@ -202,7 +228,7 @@ describe("이름표 자리", () => {
   });
 
   it("바깥 이름표 위에 같은 줄의 다음 노드가 오지 않는다 — 다음 줄로 내린다", () => {
-    // A: 7/1 하루(최소 너비 78px, x 0~78), B: 7/10 시작(x 90). 이름표가 없으면 같은 줄에 들어간다
+    // A: 7/1 하루(10px, x 0~10), B: 7/10 시작(x 90). 이름표가 없으면 같은 줄에 들어간다
     const input = {
       phases: [phase("P", 1)],
       activities: [act("A"), act("B")],
@@ -214,5 +240,15 @@ describe("이름표 자리", () => {
     const long = layoutFlow({ ...input, measureLabel: (a: Activity) => ({ width: a.id === "A" ? 120 : 10, reserve: 0 }) });
     expect(long.nodes.A.label.outside).toBe(true);
     expect(long.nodes.B.track).toBe(1);
+  });
+});
+
+describe("기간 손잡이 자리", () => {
+  it("넓은 노드 — 끝에서 안쪽 size, 바깥 3px", () => {
+    expect(resizeHandle(100, 80, 8)).toEqual({ x: 172, width: 11 });
+  });
+
+  it("좁은 노드 — 안쪽은 절반까지만 먹어 옮기기를 잡을 자리를 남긴다", () => {
+    expect(resizeHandle(100, 6, 8)).toEqual({ x: 103, width: 6 });
   });
 });
