@@ -64,6 +64,26 @@ test("CSP 아래서도 엑셀용 CSV 가 내려받아진다", async ({ page }) =
   expect(csv).toContain("견적 요청·접수");
 });
 
+test("CSP 아래서도 엑셀 WBS 와 일정표·흐름도 그림이 내려받아진다 — 그림은 blob: 으로 그린다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
+  });
+  const grab = async (name: RegExp) => {
+    await page.getByRole("button", { name: "파일 메뉴" }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name }).click()]);
+    return readFile((await download.path())!);
+  };
+  const xlsx = await grab(/엑셀 WBS/);
+  expect([...xlsx.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+  for (const name of [/일정표 그림 저장/, /흐름도 그림 저장/]) {
+    const png = await grab(name);
+    expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("없는 주소는 404 페이지", async ({ page }) => {
   const res = await page.goto("/nope/");
   expect(res?.status()).toBe(404);
