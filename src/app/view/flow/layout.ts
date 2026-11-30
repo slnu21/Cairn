@@ -12,8 +12,14 @@ import type { TimeScale } from "./scale";
 export const NODE_HEIGHT = 46;
 export const ROW_HEIGHT = 56;
 export const BAND_PADDING = 12;
-/** 이름을 몇 글자라도 읽으려면 이만큼은 있어야 한다. 짧은 활동이 겹쳐 보이는 원인이기도 하다. */
-export const MIN_NODE_WIDTH = 78;
+/**
+ * 마일스톤 노드의 폭. 기간이 없으니 날짜와 견줄 끝도 없다 — 마름모가 들어갈 만큼만.
+ *
+ * 작업 노드에는 최소 폭이 **없다**(2026-11-30, 이슈 #2). 예전엔 78px 를 깔아 이름을 안에 쓰게 했는데,
+ * 그러면 짧은 활동이 실제보다 길게 그려져 같은 날 끝나는 두 노드의 끝이 어긋나고 배율을 줄여도
+ * 줄지 않았다. 이름은 이제 바깥에 쓸 수 있으므로(`placeLabel`) 폭은 날짜만 말한다.
+ */
+export const MILESTONE_WIDTH = 14;
 /** 같은 트랙에서 옆 노드와 두는 최소 간격. */
 export const TRACK_GAP = 10;
 /** 노드 안 글자의 좌우 여백 합(왼쪽 단계 띠 + 오른쪽 숨). */
@@ -75,10 +81,27 @@ export interface LayoutInput {
   measureLabel?: (activity: Activity) => LabelMeasure;
 }
 
+/**
+ * 노드의 그려지는 폭. 작업은 **착수일 0시부터 종료일 끝까지** 정확히 — 같은 날 끝나면 같은 x 에서 끝난다.
+ * 끄는 중 미리보기도 이 함수를 쓴다(갈리면 놓는 순간 노드가 튄다).
+ */
+export function nodeWidth(kind: Activity["kind"], s: Pick<ActivitySchedule, "es" | "ef">, scale: TimeScale): number {
+  return kind === "milestone" ? MILESTONE_WIDTH : scale.span(s.es, s.ef);
+}
+
+/**
+ * 기간 손잡이(오른쪽 끝) 자리. 노드가 좁으면 손잡이가 몸통을 다 덮어 옮기기를 잡을 수 없으므로
+ * 안쪽은 폭의 절반까지만 먹고, 나머지는 끝 바깥으로 `outside` 만큼 내민다.
+ */
+export function resizeHandle(x: number, w: number, size: number, outside = 3): { x: number; width: number } {
+  const inner = Math.min(size, w / 2);
+  return { x: x + w - inner, width: inner + outside };
+}
+
 /** 이름표를 안에 둘지 바깥에 둘지. 순수 — 테스트가 붙는다. */
 export function placeLabel(nodeWidth: number, measure: LabelMeasure | undefined): NodeLabel {
-  const inside = nodeWidth - LABEL_INSET;
-  if (!measure || measure.width <= inside - measure.reserve) return { outside: false, width: inside - (measure?.reserve ?? 0) };
+  const inside = Math.max(0, nodeWidth - LABEL_INSET);
+  if (!measure || measure.width <= inside - measure.reserve) return { outside: false, width: Math.max(0, inside - (measure?.reserve ?? 0)) };
   return { outside: true, width: Math.min(measure.width, OUTSIDE_LABEL_MAX) };
 }
 
@@ -96,8 +119,8 @@ export function occupiedEnd(x: number, w: number, label: NodeLabel): number {
  * 단계마다 트랙을 쌓는다. 앞에서부터 들어갈 자리를 찾는 그리디 배치 —
  * 노드가 수백 개인 화면에서 이보다 정교할 이유가 없다.
  *
- * 주의: 겹침 판정은 **그려지는 폭**으로 한다. 최소 너비 때문에 5일짜리 두 개가
- * 실제로는 안 겹치는데 그림에서는 겹칠 수 있고, 그러면 눈에 보이는 대로 트랙을 나눠야 한다.
+ * 주의: 겹침 판정은 **그려지는 폭**으로 한다 — 바깥 이름표까지. 날짜로는 안 겹쳐도
+ * 이름표가 다음 노드에 걸리면 눈에 보이는 대로 트랙을 나눠야 한다.
  * 순서가 헷갈릴 수 있지만 연결선이 순서를 말해 준다.
  */
 export function layoutFlow(input: LayoutInput): FlowLayout {
@@ -114,7 +137,7 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
       .map((a) => {
         const s = scheduleById[a.id];
         const x = scale.x(s.es);
-        const w = Math.max(scale.span(s.es, s.ef), MIN_NODE_WIDTH);
+        const w = nodeWidth(a.kind, s, scale);
         return { activity: a, x, w, label: placeLabel(w, measureLabel?.(a)) };
       })
       .sort((a, b) => a.x - b.x || a.activity.id.localeCompare(b.activity.id));

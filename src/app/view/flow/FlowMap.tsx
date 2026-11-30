@@ -18,7 +18,7 @@ import { describeDrag, previewDrag, type DragPreview } from "../../core/preview"
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
 import { ARROW_LENGTH, edgeRoute } from "./edgePath";
-import { handleCenter, LABEL_GAP, LABEL_INSET, layoutFlow, MIN_NODE_WIDTH, NODE_HEIGHT, occupiedEnd, ROW_HEIGHT, type NodeBox } from "./layout";
+import { handleCenter, LABEL_GAP, LABEL_INSET, layoutFlow, NODE_HEIGHT, nodeWidth, occupiedEnd, resizeHandle, ROW_HEIGHT, type NodeBox } from "./layout";
 import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
 import { usePan, useWheelZoom } from "./viewport";
 import { clipText, textWidth } from "./text";
@@ -191,11 +191,11 @@ export function FlowMap(props: FlowMapProps) {
       next[id] = {
         ...node,
         x: scale.x(after.es),
-        w: Math.max(scale.span(after.es, after.ef), MIN_NODE_WIDTH),
+        w: nodeWidth(doc.activities.find((a) => a.id === id)?.kind ?? "task", after, scale),
       };
     }
     return next;
-  }, [preview, layout.nodes, scale]);
+  }, [preview, layout.nodes, scale, doc.activities]);
 
   useEffect(() => {
     if (!drag) return;
@@ -780,15 +780,21 @@ function ActivityNode({
   const activity = doc.activities.find((a) => a.id === node.id)!;
   const undecided = activity.adoption === "undecided";
   const span = activity.kind === "milestone" ? formatShort(s.es) : `${formatShort(s.es)}–${formatShort(s.ef)}`;
-  const meta = undecided
+  // 노드 폭은 날짜 그대로라 짧은 활동은 좁다(이슈 #2). 안쪽 장식은 들어갈 때만 그리고,
+  // "달력" 표지가 안 들어가면 메타 줄 끝에 붙인다 — 달력일이라는 사실은 사라지면 안 된다.
+  const badgeInside = activity.basis === "calendardays" && node.w >= LABEL_INSET + CALENDAR_BADGE;
+  const badgeInMeta = activity.basis === "calendardays" && !badgeInside;
+  const handle = resizeHandle(node.x, node.w, RESIZE_HANDLE);
+  const metaBase = undecided
     ? ADOPTION_LABEL.undecided
     : movedDays !== undefined
       ? `${span} · +${movedDays}일 밀림`
       : `${span}${activity.party ? ` · ${activity.party}` : activity.owner ? ` · ${activity.owner}` : ""}`;
+  const meta = badgeInMeta ? `${metaBase} · ${BASIS_LABEL.calendardays.slice(0, 2)}` : metaBase;
   // 이름표 — 안에 안 들어가면 오른쪽 바깥(`layout.placeLabel`). 끄는 동안 폭이 바뀌어도 안쪽 폭은 그 자리에서 다시 잰다
   const outside = node.label.outside;
   const labelX = outside ? node.x + node.w + LABEL_GAP : node.x + 11;
-  const nameWidth = outside ? node.label.width : node.w - LABEL_INSET - (activity.basis === "calendardays" ? CALENDAR_BADGE : 0);
+  const nameWidth = outside ? node.label.width : node.w - LABEL_INSET - (badgeInside ? CALENDAR_BADGE : 0);
 
   return (
     <g
@@ -838,8 +844,13 @@ function ActivityNode({
         />
       )}
 
+      {/* 잡는 자리 — 노드부터 바깥 이름표 끝까지. 노드 폭이 날짜 그대로라 짧은 활동은 몇 px 뿐이고,
+          이름표 글자 사이 틈은 클릭이 배경으로 샌다(이슈 #2) */}
+      {outside && (
+        <rect x={node.x} y={node.y} width={occupiedEnd(node.x, node.w, node.label) - node.x} height={node.h} fill="transparent" />
+      )}
       {(selected || connectSource || wireTarget) && (
-        <rect x={node.x - 4} y={node.y - 4} width={node.w + 8} height={node.h + 8} rx={8} fill={T.actBg} stroke={T.act} strokeOpacity={0.4} />
+        <rect x={node.x - 4} y={node.y - 4} width={occupiedEnd(node.x, node.w, node.label) - node.x + 8} height={node.h + 8} rx={8} fill={T.actBg} stroke={T.act} strokeOpacity={0.4} />
       )}
       <rect
         x={node.x}
@@ -866,7 +877,7 @@ function ActivityNode({
           fill={undecided ? T.critical : color}
         />
       ) : (
-        <rect x={node.x} y={node.y} width={4} height={node.h} rx={2} fill={undecided ? T.critical : color} />
+        <rect x={node.x} y={node.y} width={Math.min(4, node.w)} height={node.h} rx={2} fill={undecided ? T.critical : color} />
       )}
       {activity.status === "doing" && (
         <rect x={node.x + 1} y={node.y + node.h - 4} width={(node.w - 2) * 0.45} height={3} fill={color} />
@@ -893,7 +904,7 @@ function ActivityNode({
         {clipText(meta, outside ? node.label.width : node.w - LABEL_INSET, META_SIZE)}
       </text>
 
-      {activity.basis === "calendardays" && (
+      {badgeInside && (
         <text
           x={node.x + node.w - 9}
           y={node.y + 19}
@@ -906,12 +917,12 @@ function ActivityNode({
         </text>
       )}
       {/* 실적이 있는 노드 — 왼쪽 띠를 두 겹으로. 날짜가 계획이 아니라 사실이라는 표시 */}
-      {(s.started || s.finished) && activity.kind !== "milestone" && (
+      {(s.started || s.finished) && activity.kind !== "milestone" && node.w >= 10 && (
         <rect x={node.x + 5} y={node.y + 3} width={2} height={node.h - 6} rx={1} fill={s.finished ? T.ok : T.ink2} opacity={0.9}>
           <title>{s.finished ? "종료 실적으로 계산" : "착수 실적으로 계산"}</title>
         </rect>
       )}
-      {activity.status === "done" && (
+      {activity.status === "done" && node.w >= 24 && (
         <path
           d={`M${node.x + node.w - 17},${node.y + 13} l3.4,3.6 l6.6,-7`}
           stroke={T.ok}
@@ -925,9 +936,9 @@ function ActivityNode({
       {draggable && activity.kind !== "milestone" && (
         <rect
           {...resizeHandlers}
-          x={node.x + node.w - RESIZE_HANDLE}
+          x={handle.x}
           y={node.y}
-          width={RESIZE_HANDLE}
+          width={handle.width}
           height={node.h}
           rx={3}
           fill={resizing ? T.ink : "transparent"}
