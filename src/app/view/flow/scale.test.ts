@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorScroll, createScale, MAX_PX_PER_DAY, MIN_PX_PER_DAY, monthTicks, padDomain, presetFor, viewCenter, weekTicks, wheelZoom, ZOOM_LEVELS } from "./scale";
+import { anchorScroll, createScale, FIT_MAX_PX_PER_DAY, fitPxPerDay, MAX_PX_PER_DAY, MIN_PX_PER_DAY, monthTicks, padDomain, presetFor, viewCenter, weekTicks, wheelZoom, ZOOM_LEVELS } from "./scale";
 
 describe("createScale", () => {
   const scale = createScale("2026-07-01", "2026-07-31", 10);
@@ -119,5 +119,18 @@ describe("viewCenter", () => {
     const before = 400 + center - offset; // 가운데에 있는 그림 x
     const after = anchorScroll(400, center, offset, 8, 12);
     expect(after + center - offset).toBeCloseTo((before * 12) / 8, 6);
+  });
+});
+
+describe("그림 배율 — 전체 기간이 정해진 폭에", () => {
+  it("기간 × 배율 ≈ 목표 폭", () => {
+    expect(fitPxPerDay(200, 2000)).toBe(10);
+    expect(fitPxPerDay(400, 2000)).toBe(5);
+  });
+
+  it("짧으면 상한, 아주 길면 하한에서 멈춘다", () => {
+    expect(fitPxPerDay(30, 2000)).toBe(FIT_MAX_PX_PER_DAY);
+    expect(fitPxPerDay(5000, 2000)).toBe(MIN_PX_PER_DAY);
+    expect(fitPxPerDay(0, 2000)).toBe(FIT_MAX_PX_PER_DAY);
   });
 });

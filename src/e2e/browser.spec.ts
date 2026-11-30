@@ -960,3 +960,20 @@ test("일정표 그림 — PNG 로 저장되고, 클립보드에도 그림으로
   const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => [...i.types]));
   expect(types).toContain("image/png");
 });
+test("흐름도 그림 — 단계 이름 칸을 붙여 전체 기간을 한 장에, 찍고 나면 보던 화면으로 돌아온다", async ({ page }) => {
+  await go(page, "오늘");
+  await fileMenu(page);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: /흐름도 그림 저장/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/-흐름도-\d{4}-\d{2}-\d{2}\.png$/);
+  const png = await readFile((await download.path())!);
+  expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  const width = png.readUInt32BE(16);
+  // 전체 기간 ≈ 2000px + 단계 칸, 2배 해상도. 화면 배율(주)로 찍던 예전보다 넓고, 1만 px 로 폭주하지 않는다
+  expect(width).toBeGreaterThan(4000);
+  expect(width).toBeLessThan(6000);
+  if (process.env.CAIRN_SHOT_DIR) await download.saveAs(`${process.env.CAIRN_SHOT_DIR}/flow.png`);
+  await expect(tab(page, "오늘")).toHaveAttribute("aria-selected", "true");
+});

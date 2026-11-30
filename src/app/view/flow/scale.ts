@@ -123,6 +123,18 @@ export function anchorScroll(
   return Math.max(0, (contentX * toPx) / fromPx + offset - px);
 }
 
+/** 흐름도 그림의 기본 배율 상한 — 짧은 프로젝트가 화면 '일'보다 크게 늘어나지 않게. */
+export const FIT_MAX_PX_PER_DAY = 12;
+
+/**
+ * 그림으로 내보낼 때의 배율 — 전체 기간(`days`, 앞뒤 여백 포함)이 `targetWidth` 에 들어가게.
+ * 지금 화면 배율과 상관없이 같은 크기의 그림이 나와야 보고서에 붙이기 좋다. 한계 안으로 자른다.
+ */
+export function fitPxPerDay(days: number, targetWidth = 2000): number {
+  const raw = targetWidth / Math.max(1, days);
+  return Math.round(Math.min(FIT_MAX_PX_PER_DAY, Math.max(MIN_PX_PER_DAY, raw)) * 100) / 100;
+}
+
 /** 미리 정한 단계(월·주·일) 중 지금 배율과 같은 것. 휠로 바꿨으면 없다. */
 export function presetFor(pxPerDay: number): ZoomLevel | undefined {
   return ZOOM_LEVELS.find((z) => z.pxPerDay === pxPerDay);
