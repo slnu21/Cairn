@@ -20,7 +20,18 @@ import {
   updateGateCriterion,
 } from "../../core/decisions";
 import type { ActivityKind, Adoption, CairnDoc, LinkType } from "../../core/doc";
-import { ADOPTION_LABEL, BASIS_HINT, KIND_HINT, KIND_LABEL, LINK_TYPE_LABEL, STATUS_LABEL, TERM } from "../../core/labels";
+import {
+  ADOPTION_LABEL,
+  BASIS_HINT,
+  describeLink,
+  KIND_HINT,
+  KIND_LABEL,
+  LINK_TYPE_HINT,
+  LINK_TYPE_LABEL,
+  offeredLinkTypes,
+  STATUS_LABEL,
+  TERM,
+} from "../../core/labels";
 import {
   addDeliverable,
   addFileRef,
@@ -76,7 +87,6 @@ export interface InspectorProps {
 
 // 라벨은 전부 `core/labels` 에서 온다 — 여기서 사전을 또 들면 점검·표·내보내기와 갈라진다.
 const KINDS: readonly ActivityKind[] = ["task", "milestone", "gate"];
-const LINK_TYPES: readonly LinkType[] = ["FS", "SS", "FF", "SF"];
 const STATUSES = ["todo", "doing", "blocked", "done"] as const;
 const ADOPTIONS: readonly Adoption[] = ["adopted", "na", "undecided"];
 
@@ -257,7 +267,7 @@ export function Inspector({
       ? `= ${activity.duration && activity.duration % 7 === 0 ? `${activity.duration / 7}주` : `${activity.duration}일`}, 주말 포함`
       : `근무일${activity.duration && activity.duration % 5 === 0 ? ` (${activity.duration / 5}주)` : ""}`;
 
-  /** 기본 관계(끝나면 시작, 간격 0)가 아니면 칩으로 보인다. 기본이면 아무것도 붙이지 않는다. */
+  /** 기본 관계(끝나야 시작, 간격 0)가 아니면 칩으로 보인다. 기본이면 아무것도 붙이지 않는다. */
   const relLabel = (type: LinkType, lag: number) =>
     [type !== "FS" ? LINK_TYPE_LABEL[type] : "", lag ? `${lag > 0 ? "+" : ""}${lag}일` : ""].filter(Boolean).join(" ");
 
@@ -293,17 +303,18 @@ export function Inspector({
           </div>
           {editing && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 9px", background: T.surface, border: `1px solid ${T.actLine}`, borderRadius: 6, fontSize: 12 }}>
-              <span style={{ color: T.ink2 }}>
-                <b style={{ color: T.ink }}>{key === "from" ? other.name : activity.name}</b> →{" "}
-                <b style={{ color: T.ink }}>{key === "from" ? activity.name : other.name}</b>
+              {/* 이름만으로는 유형을 알기 어렵다 — 실제 활동 이름이 든 문장으로 먼저 말한다(이슈 #4) */}
+              <span data-testid="link-sentence" style={{ color: T.ink, lineHeight: 1.5 }}>
+                {describeLink(key === "from" ? other.name : activity.name, key === "from" ? activity.name : other.name, l.type, l.lag)}
               </span>
               <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                {LINK_TYPES.map((t) => (
-                  <button key={t} aria-pressed={l.type === t} onClick={() => apply(() => updateLink(doc, l.id, { type: t }))} style={pill(l.type === t, T.act)}>
+                {offeredLinkTypes(l.type).map((t) => (
+                  <button key={t} aria-pressed={l.type === t} title={LINK_TYPE_HINT[t]} onClick={() => apply(() => updateLink(doc, l.id, { type: t }))} style={pill(l.type === t, T.act)}>
                     {LINK_TYPE_LABEL[t]}
                   </button>
                 ))}
               </span>
+              <span style={{ color: T.ink3, fontSize: 11, lineHeight: 1.45 }}>{LINK_TYPE_HINT[l.type]}</span>
               <span style={{ display: "flex", gap: 6, alignItems: "center" }} title={TERM.lagHint}>
                 {TERM.lag}
                 <button style={smallButton} aria-label="간격 하루 줄이기" onClick={() => apply(() => updateLink(doc, l.id, { lag: l.lag - 1 }))}>−</button>

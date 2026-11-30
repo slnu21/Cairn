@@ -17,7 +17,7 @@ import { ADOPTION_LABEL, BASIS_LABEL, TERM } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
 import type { ActivitySchedule, ScheduleResult } from "../../core/schedule";
 import { FONT, GUTTER_WIDTH, HEADER_HEIGHT, T } from "../theme";
-import { ARROW_LENGTH, edgeRoute } from "./edgePath";
+import { ARROW_LENGTH, linkRoute } from "./edgePath";
 import { handleCenter, LABEL_GAP, LABEL_INSET, layoutFlow, NODE_HEIGHT, nodeWidth, occupiedEnd, resizeHandle, ROW_HEIGHT, type NodeBox } from "./layout";
 import { createScale, monthTicks, padDomain, weekTicks } from "./scale";
 import { usePan, useWheelZoom } from "./viewport";
@@ -595,7 +595,8 @@ export function FlowMap(props: FlowMapProps) {
           {edges.map((link) => {
             const from = shown[link.from];
             const to = shown[link.to];
-            const route = edgeRoute(from, to, ROW_HEIGHT);
+            // 선이 붙는 끝이 곧 유형이다 — 시작은 왼쪽, 종료는 오른쪽(이슈 #4)
+            const route = linkRoute(from, to, link.type, ROW_HEIGHT);
             const isCritical = critical.has(link.from) && critical.has(link.to);
             const touched = selectedId === link.from || selectedId === link.to;
             const dim = selectedId != null && !touched;

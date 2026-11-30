@@ -89,7 +89,7 @@ Derived values (ES/EF/float/critical path) are never stored.
 |---|---|---|
 | `id` | string, 유일 | 관례 `L01`, `L02`… |
 | `from` / `to` | 활동 id | 선행 → 후행. 자기 자신 불가, **순환 불가** |
-| `type` | `FS` \| `SS` \| `FF` \| `SF` | 대부분 `FS`(끝나면 시작) |
+| `type` | `FS` \| `SS` \| `FF` \| `SF` | 대부분 `FS`(끝나야 시작). `SS` 시작해야 시작(겹쳐 진행) · `FF` 끝나야 끝남 · `SF` 시작해야 끝남(거의 안 씀) — 앞말이 선행, 뒷말이 후행 |
 | `lag` | 정수 | 근무일. 음수면 선행이 끝나기 전에 시작해도 된다 |
 
 ## `gates[]`
