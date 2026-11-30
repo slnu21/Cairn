@@ -17,6 +17,7 @@ import { exampleDoc } from "./core/example";
 import { findBuiltInTemplate } from "./core/templates";
 import { isWebPage, takeTemplateParam } from "./web/page";
 import { scheduleCsv } from "./core/csv";
+import { wbsXlsx } from "./core/xlsx";
 import { addActivity, clearBaseline, renameBaseline, setBaseline, setTemplateRef, updateProject } from "./core/edit";
 import { summaryHtml } from "./core/export";
 import {
@@ -48,6 +49,7 @@ import {
   serializeTemplate,
   SUMMARY_FILE,
   CSV_FILE,
+  XLSX_FILE,
   TEMPLATE_FILE,
   toExportFileName,
   toFileName,
@@ -636,6 +638,24 @@ export function App() {
     }
   };
 
+  /** 엑셀 WBS — 업무·담당·날짜 열 + 단계 색으로 칠한 간트(이슈 #3). CSV 와 같은 순서·같은 값. */
+  const exportXlsx = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const saved = await adapter.saveBinary(
+        { path: null, suggestedName: toExportFileName(doc.project.name, "WBS", "xlsx", today) },
+        wbsXlsx(doc, result, { today }),
+        XLSX_FILE,
+      );
+      if (saved) setNote({ kind: "ok", text: "엑셀 WBS 로 내보냈습니다 — 날짜 칸이 단계 색으로 칠해져 있습니다" });
+    } catch (e) {
+      setNote({ kind: "bad", text: (e as Error).message });
+    } finally {
+      busy.current = false;
+    }
+  };
+
   /** 일정 표 → CSV. 내보내기 메뉴가 숨어 있는 동안 계획을 밖으로 가져가는 길이라 파일 메뉴에 둔다. */
   const exportCsv = async () => {
     if (busy.current) return;
@@ -883,6 +903,7 @@ export function App() {
     ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true), "Ctrl+Shift+S"],
     [TERM.baseline, doc.baseline ? `지금 ${doc.baseline.label ?? doc.baseline.savedAt} — 다시 잡기·이름·지우기` : "지금 계획을 얼려 두고 뒤에 견줍니다", () => openMenu("baseline")],
     ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
+    ["엑셀 WBS (xlsx)", "업무·담당·날짜와 색칠한 일정 칸 — 보고·공유용", () => void exportXlsx()],
     ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
     [VIEW_LABEL.board.ko, "여러 .cairn 파일을 한 표로 봅니다", () => setView("board")],
     ["예시 열기", "내장 예시 프로젝트", reset],

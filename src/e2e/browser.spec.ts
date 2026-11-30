@@ -9,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { unzipStored } from "../app/core/zip";
 import { printed, watchPrint } from "./printProbe";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/broken-link.cairn", import.meta.url));
@@ -900,4 +901,19 @@ test("연결 관계는 실제 이름이 든 문장으로 보이고, SF 는 새�
   await expect(page.getByTestId("link-sentence")).toHaveText(
     "‘현장 현황 조사’가 끝나고 5일 뒤에야 ‘검사 요구사항 정의’를 끝낼 수 있습니다",
   );
+});
+test("엑셀 WBS(xlsx)로 내보낸다 — 표와 같은 활동 수, 엑셀이 여는 zip (이슈 #3)", async ({ page }) => {
+  await fileMenu(page);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: /엑셀 WBS/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/-WBS-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const files = unzipStored(new Uint8Array(await readFile((await download.path())!)));
+  const sheet = new TextDecoder().decode(files.get("xl/worksheets/sheet1.xml"));
+  // 활동 행은 A열 WBS 번호가 `단계.순번` — 표 탭의 행 수와 같다(2행의 `2026.7` 같은 달 이름은 A열이 아니다)
+  const activityRows = sheet.match(/<c r="A\d+"[^>]*t="inlineStr"><is><t xml:space="preserve">\d+\.\d+<\/t><\/is>/g) ?? [];
+  await go(page, "표");
+  await expect(page.locator("table tbody tr").first()).toBeVisible();
+  expect(activityRows.length).toBe(await page.locator("table").first().locator("tbody tr").count());
 });

@@ -56,6 +56,12 @@ export const TEMPLATE_FILE: FileKind = {
 export const SUMMARY_FILE: FileKind = { name: "요약 HTML", extension: "html", mime: "text/html" };
 /** 내보내기 — 일정 표. 엑셀에서 바로 열린다(BOM 은 `core/csv` 가 붙인다). */
 export const CSV_FILE: FileKind = { name: "CSV (엑셀)", extension: "csv", mime: "text/csv" };
+/** 내보내기 — 엑셀 WBS. 업무·담당·날짜 + 칠한 간트(`core/xlsx`). */
+export const XLSX_FILE: FileKind = {
+  name: "엑셀 통합 문서",
+  extension: "xlsx",
+  mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
 /** 내보내기 — 흐름 지도 그림. */
 export const IMAGE_FILE: FileKind = { name: "PNG 이미지", extension: "png", mime: "image/png" };
 
