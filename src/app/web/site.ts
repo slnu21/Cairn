@@ -21,7 +21,8 @@ export const CF_ANALYTICS = { script: "https://static.cloudflareinsights.com", c
 
 /**
  * 앱이 쓰는 것만 연다. 스크립트는 자기 출처 + 분석 비콘, 스타일은 인라인 스타일 속성·index.html 의 리셋 때문에
- * 'unsafe-inline', 흐름도 PNG 내보내기(숨김 기능)는 blob:. 파일은 File System Access 라 네트워크를 쓰지 않는다.
+ * 'unsafe-inline', 그림 내보내기(일정표·흐름도 PNG — SVG 를 blob: 으로 불러 캔버스에 그린다)는 blob:.
+ * 파일은 File System Access 라 네트워크를 쓰지 않는다. 엑셀 WBS 도 브라우저 안에서 만든다.
  */
 export const CSP = [
   "default-src 'self'",
