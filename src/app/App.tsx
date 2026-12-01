@@ -981,22 +981,42 @@ export function App() {
   const isExample = path === null && showGuide;
   const preset = presetFor(pxPerDay);
 
-  /** ⋯ 메뉴 항목. 자주 안 누르는 파일 동작은 전부 여기 — 머리는 두 줄로(2026-11-27 검토안 7번). */
-  const fileItems: ReadonlyArray<readonly [string, string, () => void, string?]> = [
-    ["새 프로젝트", "템플릿에서 시작합니다", () => setShowNewProject(true)],
-    ["열기", "파일에서 엽니다", () => void doOpen(), "Ctrl+O"],
-    ["저장", path ? "지금 파일에 씁니다(자동 저장도 됩니다)" : "처음 저장할 곳을 고릅니다", () => void doSave(false), "Ctrl+S"],
-    ["다른 이름으로 저장", "새 파일로 저장합니다", () => void doSave(true), "Ctrl+Shift+S"],
-    [TERM.baseline, doc.baseline ? `지금 ${doc.baseline.label ?? doc.baseline.savedAt} — 다시 잡기·이름·지우기` : "지금 계획을 얼려 두고 뒤에 견줍니다", () => openMenu("baseline")],
-    ["템플릿으로 저장", "보관함에 넣어 다음 프로젝트에 쓴다", () => setShowSaveTemplate(true)],
-    ["엑셀 WBS (xlsx)", "업무·담당·날짜와 색칠한 일정 칸 — 보고·공유용", () => void exportXlsx()],
-    [`${VIEW_LABEL.timeline.ko} 그림 복사`, "PPT·메신저에 바로 붙여넣기", () => void copyGanttImage()],
-    [`${VIEW_LABEL.timeline.ko} 그림 저장 (PNG)`, "보고서·문서에 넣을 한 장", () => void exportGanttImage()],
-    [`${TERM.flowMap} 그림 복사`, "관계가 보이는 그림, 단계 이름 포함", () => void copyFlowImage()],
-    [`${TERM.flowMap} 그림 저장 (PNG)`, "전체 기간을 한 장에", () => void exportFlowImage()],
-    ["엑셀용 표 (CSV)", "일정 표를 엑셀에서 열 수 있게 내보냅니다", () => void exportCsv()],
-    [VIEW_LABEL.board.ko, "여러 .cairn 파일을 한 표로 봅니다", () => setView("board")],
-    ["예시 열기", "내장 예시 프로젝트", reset],
+  /**
+   * ⋯ 메뉴 항목. 자주 안 누르는 파일 동작은 전부 여기 — 머리는 두 줄로(2026-11-27 검토안 7번).
+   * **묶음 셋(파일·계획·내보내기)** 으로 나누고 설명은 한 줄 아래 작게. 그림은 한 줄에 복사·저장을
+   * 나란히 둔다 — 항목 14개가 세로로 늘어서 어지럽다는 이슈 #5.
+   */
+  const fileGroups: ReadonlyArray<{ title: string; items: ReadonlyArray<MenuEntry> }> = [
+    {
+      title: "파일",
+      items: [
+        { label: "새 프로젝트", hint: "템플릿에서 시작합니다", run: () => setShowNewProject(true) },
+        { label: "열기", hint: "파일에서 엽니다", run: () => void doOpen(), keys: "Ctrl+O" },
+        { label: "저장", hint: path ? "지금 파일에 씁니다(자동 저장도 됩니다)" : "처음 저장할 곳을 고릅니다", run: () => void doSave(false), keys: "Ctrl+S" },
+        { label: "다른 이름으로 저장", hint: "새 파일로 저장합니다", run: () => void doSave(true), keys: "Ctrl+Shift+S" },
+      ],
+    },
+    {
+      title: "계획",
+      items: [
+        { label: TERM.baseline, hint: doc.baseline ? `지금 ${doc.baseline.label ?? doc.baseline.savedAt} — 다시 잡기·이름·지우기` : "지금 계획을 얼려 두고 뒤에 견줍니다", run: () => openMenu("baseline"), keepOpen: true },
+        { label: "템플릿으로 저장", hint: "보관함에 넣어 다음 프로젝트에 쓴다", run: () => setShowSaveTemplate(true) },
+        { label: VIEW_LABEL.board.ko, hint: "여러 .cairn 파일을 한 표로 봅니다", run: () => setView("board") },
+        { label: "예시 열기", hint: "내장 예시 프로젝트", run: reset },
+      ],
+    },
+    {
+      title: "내보내기",
+      items: [
+        { label: "엑셀 WBS (xlsx)", hint: "업무·담당·날짜와 색칠한 일정 칸 — 보고·공유용", run: () => void exportXlsx() },
+        { label: "엑셀용 표 (CSV)", hint: "일정 표를 엑셀에서 열 수 있게", run: () => void exportCsv() },
+      ],
+    },
+  ];
+  /** 그림 — 한 줄에 [복사] [PNG 저장]. 접근성 이름은 "일정표 그림 복사"처럼 온전히. */
+  const imageRows: ReadonlyArray<{ label: string; hint: string; copy: () => void; save: () => void }> = [
+    { label: `${VIEW_LABEL.timeline.ko} 그림`, hint: "WBS 표와 막대, 한 장", copy: () => void copyGanttImage(), save: () => void exportGanttImage() },
+    { label: `${TERM.flowMap} 그림`, hint: "관계가 보이는 그림, 단계 이름 포함", copy: () => void copyFlowImage(), save: () => void exportFlowImage() },
   ];
 
   const commands: PaletteCommand[] = [
@@ -1207,34 +1227,70 @@ export function App() {
                 ⋯
               </button>
               {menu === "file" && (
-                <div role="menu" style={{ ...dropdown, width: 280 }}>
+                <div role="menu" style={{ ...dropdown, width: 260, maxHeight: "calc(100vh - 60px)", overflowY: "auto" }}>
                   <div style={{ padding: "4px 9px 6px", fontSize: 11.5, color: T.ink3, borderBottom: `1px solid ${T.ruleSoft}`, marginBottom: 4 }} title={path ?? undefined}>
                     {name} · {adapter.kind === "tauri" ? "데스크톱" : "브라우저"}
                   </div>
-                  {fileItems.map(([label, hint, run, keys]) => (
-                    <button
-                      key={label}
-                      role="menuitem"
-                      style={menuItem}
-                      onClick={() => {
-                        if (label !== TERM.baseline) setMenu(null);
-                        run();
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = T.actBg)}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    >
-                      <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                        {label}
-                        {keys && <span style={{ color: T.ink3, fontSize: 11 }}>{keys}</span>}
-                      </span>
-                      <span style={menuHint}>{hint}</span>
-                    </button>
+                  {fileGroups.map((group, gi) => (
+                    <div key={group.title} role="group" aria-label={group.title} style={gi > 0 ? menuGroupRule : undefined}>
+                      <span style={menuGroupTitle}>{group.title}</span>
+                      {group.items.map((item) => (
+                        <button
+                          key={item.label}
+                          role="menuitem"
+                          title={item.hint}
+                          style={menuRow}
+                          onClick={() => {
+                            if (!item.keepOpen) setMenu(null);
+                            item.run();
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = T.actBg)}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                        >
+                          <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                            {item.label}
+                            {item.keys && <span style={{ color: T.ink3, fontSize: 11 }}>{item.keys}</span>}
+                          </span>
+                        </button>
+                      ))}
+                      {group.title === "내보내기" && (
+                        <>
+                          {imageRows.map((row) => (
+                            <div key={row.label} title={row.hint} style={{ display: "flex", alignItems: "center", gap: 5, padding: "3px 9px" }}>
+                              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: T.ink }}>{row.label}</span>
+                              {(
+                                [
+                                  ["복사", `${row.label} 복사`, row.copy, "클립보드로 — PPT·메신저에 Ctrl+V"],
+                                  ["PNG 저장", `${row.label} 저장 (PNG)`, row.save, "PNG 파일로 저장"],
+                                ] as const
+                              ).map(([text, name, run, tip]) => (
+                                <button
+                                  key={text}
+                                  role="menuitem"
+                                  aria-label={name}
+                                  title={tip}
+                                  style={menuChip}
+                                  onClick={() => {
+                                    setMenu(null);
+                                    run();
+                                  }}
+                                  onMouseEnter={(e) => (e.currentTarget.style.background = T.actBg)}
+                                  onMouseLeave={(e) => (e.currentTarget.style.background = T.surface)}
+                                >
+                                  {text}
+                                </button>
+                              ))}
+                            </div>
+                          ))}
+                          {FEATURES.export && (
+                            <button role="menuitem" style={menuItem} onClick={() => openMenu("export")}>
+                              내보내기<span style={menuHint}>{`요약 한 장·${TERM.flowMap} 그림`}</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   ))}
-                  {FEATURES.export && (
-                    <button role="menuitem" style={menuItem} onClick={() => openMenu("export")}>
-                      내보내기<span style={menuHint}>{`요약 한 장·${TERM.flowMap} 그림`}</span>
-                    </button>
-                  )}
                   {recent.length > 0 && (
                     <div style={{ borderTop: `1px solid ${T.ruleSoft}`, marginTop: 4, paddingTop: 4 }}>
                       <span style={{ ...menuHint, padding: "2px 9px" }}>최근 파일</span>
@@ -1636,6 +1692,46 @@ const menuItem: React.CSSProperties = {
   fontSize: 12.5,
   color: T.ink,
   textAlign: "left",
+  cursor: "pointer",
+};
+
+/** ⋯ 메뉴 항목 하나. `keepOpen` 은 하위 메뉴(기준 계획)로 넘어가는 항목. */
+interface MenuEntry {
+  label: string;
+  hint: string;
+  run: () => void;
+  keys?: string;
+  keepOpen?: boolean;
+}
+
+/** 묶음 안의 한 줄 항목 — 설명은 마우스를 올리면(title). */
+const menuRow: React.CSSProperties = { ...menuItem, padding: "5px 9px" };
+
+const menuGroupTitle: React.CSSProperties = {
+  display: "block",
+  padding: "4px 9px 2px",
+  fontSize: 10.5,
+  fontWeight: 700,
+  letterSpacing: "0.04em",
+  color: T.ink3,
+};
+
+const menuGroupRule: React.CSSProperties = {
+  borderTop: `1px solid ${T.ruleSoft}`,
+  marginTop: 4,
+  paddingTop: 4,
+};
+
+/** 그림 줄의 작은 단추(복사·PNG 저장). */
+const menuChip: React.CSSProperties = {
+  flex: "0 0 auto",
+  border: `1px solid ${T.rule}`,
+  borderRadius: 5,
+  background: T.surface,
+  padding: "3px 8px",
+  font: "inherit",
+  fontSize: 11.5,
+  color: T.ink,
   cursor: "pointer",
 };
 
