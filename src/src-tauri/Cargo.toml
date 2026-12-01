@@ -1,6 +1,6 @@
 [package]
 name = "cairn"
-version = "0.20.0"
+version = "0.20.1"
 description = "프로젝트를 업무 프레임워크로 관리하는 계획 도구"
 authors = ["slnu21"]
 license = "MIT"
