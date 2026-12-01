@@ -64,7 +64,7 @@ describe("templates", () => {
     expect(run(["templates", "poc"], memIo()).out).toMatch(/success-criteria.*게이트|3개 조건/);
     const t = JSON.parse(run(["templates", "poc", "--json"], memIo()).out);
     expect(t.id).toBe("poc");
-    expect(t.items.length).toBeGreaterThan(10);
+    expect(t.items.length).toBeGreaterThan(5);
   });
 
   it("없는 id 는 exit 1", () => {

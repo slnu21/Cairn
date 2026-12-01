@@ -3,7 +3,7 @@ import { coverage } from "./coverage";
 import { instantiateTemplateItem, setAdoption } from "./decisions";
 import { validate } from "./doc";
 import { promoteActivity, removeTemplateItem, updateTemplateItem } from "./edit";
-import { EQUIPMENT_INTRO_DOC } from "./fixtures/equipmentIntro";
+import { EQUIPMENT_INTRO_DOC, EQUIPMENT_INTRO_ITEMS, EQUIPMENT_INTRO_PHASES } from "./fixtures/equipmentIntro";
 import { instantiateProject, toProjectTemplate, type ProjectTemplate } from "./template";
 import { EQUIPMENT_INTRO_TEMPLATE } from "./templates";
 import {
@@ -18,13 +18,17 @@ import {
 
 const doc = EQUIPMENT_INTRO_DOC;
 /**
- * 픽스처가 가리키는 판 그대로의 표준 — 내장 템플릿 판이 올라가고 지식(조건·요령·산출물)이 붙어도
- * "같은 판" 시험이 흔들리지 않게 뼈대만 남긴다. 픽스처는 지식이 없던 시절의 문서다.
+ * 픽스처가 가리키는 판(v2·27항목) 그대로의 표준 — 픽스처에서 만든다. 내장 템플릿은 v4 로 간소화돼
+ * 더는 v2 와 같지 않다(2026-12-01). 기본 소요는 시험에 쓰이지 않아 5일로 둔다.
  */
 const v2: ProjectTemplate = {
-  ...EQUIPMENT_INTRO_TEMPLATE,
+  id: "equipment-intro",
+  name: EQUIPMENT_INTRO_TEMPLATE.name,
   version: doc.project.templateRef!.version,
-  items: EQUIPMENT_INTRO_TEMPLATE.items.map(({ condition, guidance, deliverables, ...bare }) => bare),
+  description: "",
+  phases: EQUIPMENT_INTRO_PHASES,
+  items: EQUIPMENT_INTRO_ITEMS.map((i) => ({ ...i, duration: 5 })),
+  links: [],
 };
 
 /** v3: 항목 하나 추가(필수, 조건·산출물 포함) · 하나 삭제 · 하나 변경(권장 → 필수, 요령). */
@@ -72,6 +76,24 @@ describe("표준 개정 — 견주기", () => {
     const diff = diffTemplate(pruned, v2);
     expect(diff.added.map((t) => t.id)).toEqual(["backup"]);
     expect(diff.removed).toEqual([]);
+  });
+});
+
+describe("간소화(v4) — 옛 판으로 만든 프로젝트가 새 내장 템플릿을 만난다", () => {
+  it("빠진 항목은 삭제로, 새로 생긴 항목은 추가로 보이고, 전부 받아들여도 문서가 성하다", () => {
+    const diff = diffTemplate(doc, EQUIPMENT_INTRO_TEMPLATE);
+    expect(diff.templateVersion).toBe(EQUIPMENT_INTRO_TEMPLATE.version);
+    expect(diff.removed.map((t) => t.id)).toContain("backup");
+    // v4 의 항목은 전부 v2 에도 있던 id 다 — 새 항목 없이 줄이고(27 → 13) 이름·요령을 고쳤다
+    expect(diff.added).toEqual([]);
+    expect(diff.removed).toHaveLength(14);
+    expect(diff.changed.map((c) => c.id)).toContain("requirements");
+    const next = acceptAll(doc, EQUIPMENT_INTRO_TEMPLATE);
+    expect(() => validate(next)).not.toThrow();
+    expect(isEmptyDiff(diffTemplate(next, EQUIPMENT_INTRO_TEMPLATE))).toBe(true);
+    // 지운 기준의 활동은 사라지지 않고 프로젝트 고유 활동으로 남는다 — 해 온 일이 없어지면 안 된다
+    expect(next.activities.find((a) => a.name === "백업·복구 절차")?.templateItemId).toBeUndefined();
+    expect(next.activities.filter((a) => a.adoption !== "na").length).toBe(doc.activities.filter((a) => a.adoption !== "na").length);
   });
 });
 

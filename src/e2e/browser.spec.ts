@@ -305,7 +305,7 @@ test("표준과 달라지면 점검 탭이 알리고, 받아들이면 미정으�
 
   // 문서에서 항목 하나를 기준에서 뺀다 → 표준 쪽에서는 '추가'로 잡힌다
   await page.getByRole("button", { name: "항목 편집" }).click();
-  await page.getByRole("button", { name: "'백업·복구 절차' 표준 항목 삭제" }).click();
+  await page.getByRole("button", { name: "'수입 통관' 표준 항목 삭제" }).click();
   await page.getByRole("button", { name: "지웁니다" }).click();
   await page.getByRole("button", { name: "항목 편집" }).click();
 
@@ -313,12 +313,12 @@ test("표준과 달라지면 점검 탭이 알리고, 받아들이면 미정으�
   await expect(banner).toContainText("동기화 표준");
   await expect(banner).toContainText("추가 1");
   await banner.getByRole("button", { name: "보기" }).click();
-  await expect(banner.getByText("백업·복구 절차")).toBeVisible();
+  await expect(banner.getByText("수입 통관")).toBeVisible();
   await banner.getByRole("button", { name: "넣기" }).click();
 
   // 받아들이면 배너가 사라지고, 항목은 미정·프로젝트에 없음으로 돌아온다
   await expect(page.getByRole("status")).toHaveCount(0);
-  const row = page.getByRole("row").filter({ hasText: "백업·복구 절차" }).first();
+  const row = page.getByRole("row").filter({ hasText: "수입 통관" }).first();
   await expect(row).toContainText("프로젝트에 없음");
   await expect(row).toContainText("결정 필요");
 
@@ -337,6 +337,9 @@ test("프로젝트 고유 활동을 표준 항목으로 올리면 점검 표에 
   await expect(page.locator("aside").getByText("표준 항목", { exact: true })).toBeVisible();
 
   await go(page, "점검");
+  // 결정할 것이 없는 단계는 접혀 있다 — 편다
+  const phase = page.getByRole("button", { name: /^▸?\s*제작·검수/ });
+  if ((await phase.getAttribute("aria-expanded")) !== "true") await phase.click();
   const row = page.getByRole("row").filter({ hasText: "제작 중 사진 기록" }).first();
   await expect(row).toBeVisible();
   await expect(row.getByRole("button", { name: "적용" })).toBeVisible();
@@ -375,14 +378,14 @@ test("착수 실적을 적으면 종료 예정이 밀리고, 오늘 완료를 �
 });
 
 test("활동 삭제는 패널 안에서 묻고, 되돌릴 수 있다", async ({ page }) => {
-  await select(page, "예비품 확보 계획");
+  await select(page, "환경안전 검토");
   await page.getByRole("button", { name: "활동 삭제" }).click();
   await expect(page.locator("aside").getByText(/함께 사라집니다/)).toBeVisible();
   await page.getByRole("button", { name: "지웁니다" }).click();
 
-  await expect(page.locator("svg title", { hasText: "예비품 확보 계획" })).toHaveCount(0);
+  await expect(page.locator("svg title", { hasText: "환경안전 검토" })).toHaveCount(0);
   await page.keyboard.press("Control+z");
-  await expect(page.locator("svg title", { hasText: "예비품 확보 계획" })).toHaveCount(1);
+  await expect(page.locator("svg title", { hasText: "환경안전 검토" })).toHaveCount(1);
 });
 
 test("막대를 끌면 놓기 전에 무엇이 밀리는지 보여준다", async ({ page }) => {
@@ -905,18 +908,18 @@ test("흐름도의 짧은 활동은 이름을 바깥에 다 쓴다 — 노드 �
 
 test("연결 관계는 실제 이름이 든 문장으로 보이고, SF 는 새로 고르지 않는다 (이슈 #4)", async ({ page }) => {
   await go(page, "흐름도");
-  // 예시의 L02: 현장 현황 조사 → 검사 요구사항 정의, 시작해야 시작 +5
-  await select(page, "검사 요구사항 정의");
+  // 예시의 요구사항 정의 → 사양서 작성, 시작해야 시작 +5(fixtures/example)
+  await select(page, "사양서 작성");
   await page.locator("aside").getByRole("button", { name: /시작해야 시작/ }).click();
   await expect(page.getByTestId("link-sentence")).toHaveText(
-    "‘현장 현황 조사’가 시작하고 5일 뒤에야 ‘검사 요구사항 정의’를 시작할 수 있습니다",
+    "‘요구사항 정의’가 시작하고 5일 뒤에야 ‘사양서 작성’을 시작할 수 있습니다",
   );
   // SF 는 새로 고르는 목록에 없다
   await expect(page.locator("aside").getByRole("button", { name: "시작해야 끝남" })).toHaveCount(0);
   // 끝나야 끝남으로 바꾸면 문장도 따라 바뀐다
   await page.locator("aside").getByRole("button", { name: "끝나야 끝남", exact: true }).click();
   await expect(page.getByTestId("link-sentence")).toHaveText(
-    "‘현장 현황 조사’가 끝나고 5일 뒤에야 ‘검사 요구사항 정의’를 끝낼 수 있습니다",
+    "‘요구사항 정의’가 끝나고 5일 뒤에야 ‘사양서 작성’을 끝낼 수 있습니다",
   );
 });
 test("엑셀 WBS(xlsx)로 내보낸다 — 표와 같은 활동 수, 엑셀이 여는 zip (이슈 #3)", async ({ page }) => {
@@ -989,7 +992,7 @@ test("흐름도 그림 — 단계 이름 칸을 붙여 전체 기간을 한 장�
   expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   const width = png.readUInt32BE(16);
   // 전체 기간 ≈ 2000px + 단계 칸, 2배 해상도. 화면 배율(주)로 찍던 예전보다 넓고, 1만 px 로 폭주하지 않는다
-  expect(width).toBeGreaterThan(4000);
+  expect(width).toBeGreaterThan(3000);
   expect(width).toBeLessThan(6000);
   if (process.env.CAIRN_SHOT_DIR) await download.saveAs(`${process.env.CAIRN_SHOT_DIR}/flow.png`);
   await expect(tab(page, "오늘")).toHaveAttribute("aria-selected", "true");

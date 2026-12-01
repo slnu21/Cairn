@@ -20,7 +20,8 @@ export const EQUIPMENT_INTRO_PHASES: Phase[] = [
  * 설비·장비 도입 템플릿 v2 — 27개 항목.
  *
  * 픽스처는 자기 완결적으로 둔다(내장 템플릿을 바꿔도 이 테스트가 흔들리면 안 된다).
- * 내장 템플릿과 어긋나지 않는지는 `template.test.ts` 가 따로 확인한다.
+ * 내장 템플릿은 2026-12-01 v4(13항목)로 간소화됐다 — 이 픽스처는 **옛 판(v2)으로 만든 프로젝트**로 남는다.
+ * 앱이 처음 보여 주는 예시는 `fixtures/example`(현재 템플릿으로 만든다).
  */
 export const EQUIPMENT_INTRO_ITEMS: TemplateItem[] = [
   { id: "kickoff", phaseId: "P1", name: "프로젝트 착수·범위 정의", requirement: "required" },
