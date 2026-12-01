@@ -6,7 +6,7 @@
  * 제자리에서 고치면 캐시가 어긋난다. 바꿀 때는 새 객체를 만든다.
  */
 
-import { addDays, compareDates, diffDays as daysBetween, type PlainDate, weekdayIndex } from "./date";
+import { addDays, compareDates, diffDays as daysBetween, isPlainDate, type PlainDate, toEpochDay, weekdayIndex } from "./date";
 
 /**
  * 기간을 세는 단위.
@@ -93,13 +93,61 @@ export function retreatWorkdays(cal: WorkCalendar, from: PlainDate, steps: numbe
   return cursor;
 }
 
-/** `from`~`to` 사이 근무일 수, 양끝 포함. `from`이 더 뒤면 0. */
+/**
+ * 근무 요일에 떨어지는 휴일의 epoch day, 오름차순·중복 없음. 주말 휴일은 이미 쉬는 날이라 빼지 않는다.
+ * 형식이 틀린 휴일은 건너뛴다(`validate` 가 따로 잡는다) — 세다가 던지면 화면이 백지가 된다.
+ */
+const workdayHolidayCache = new WeakMap<WorkCalendar, number[]>();
+
+function workdayHolidays(cal: WorkCalendar): number[] {
+  let days = workdayHolidayCache.get(cal);
+  if (!days) {
+    const set = new Set<number>();
+    for (const h of cal.holidays) {
+      if (isPlainDate(h) && cal.weekMask[weekdayIndex(h)] === "1") set.add(toEpochDay(h));
+    }
+    days = [...set].sort((a, b) => a - b);
+    workdayHolidayCache.set(cal, days);
+  }
+  return days;
+}
+
+/** 오름차순 배열에서 `x` 미만인 원소 수. */
+function countBelow(sorted: number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** epoch day 의 요일 인덱스(0=월). 1970-01-01 은 목요일(3). */
+function weekdayOfEpoch(day: number): number {
+  return (((day + 3) % 7) + 7) % 7;
+}
+
+/**
+ * `from`~`to` 사이 근무일 수, 양끝 포함. `from`이 더 뒤면 0.
+ *
+ * **하루씩 세지 않는다.** 온전한 주는 주당 근무일로 한 번에, 남는 며칠만 요일을 보고, 휴일은
+ * 정렬된 목록에서 이분 탐색으로 뺀다. 일정 계산이 활동마다 여유일을 세는데, 하루씩 세면
+ * 활동 100개짜리 계획에서 흐름도를 끌 때 프레임마다 수만 번 날짜 문자열을 만들었다(이슈 #6).
+ */
 export function workdaysBetween(cal: WorkCalendar, from: PlainDate, to: PlainDate): number {
   if (compareDates(from, to) > 0) return 0;
-  let count = 0;
-  for (let c = from; compareDates(c, to) <= 0; c = addDays(c, 1)) {
-    if (isWorkday(cal, c)) count++;
-  }
+  const a = toEpochDay(from);
+  const b = toEpochDay(to);
+  const span = b - a + 1;
+  const weeks = Math.floor(span / 7);
+  let perWeek = 0;
+  for (let i = 0; i < 7; i++) if (cal.weekMask[i] === "1") perWeek++;
+  let count = weeks * perWeek;
+  for (let d = a + weeks * 7; d <= b; d++) if (cal.weekMask[weekdayOfEpoch(d)] === "1") count++;
+  const holidays = workdayHolidays(cal);
+  if (holidays.length > 0) count -= countBelow(holidays, b + 1) - countBelow(holidays, a);
   return count;
 }
 

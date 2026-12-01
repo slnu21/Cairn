@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatShort, type PlainDate } from "../../core/date";
 import { allGateStatuses } from "../../core/decisions";
-import type { CairnDoc } from "../../core/doc";
+import type { Activity, CairnDoc } from "../../core/doc";
 import { addLink } from "../../core/edit";
 import { ADOPTION_LABEL, BASIS_LABEL, TERM } from "../../core/labels";
 import { describeDrag, previewDrag, type DragPreview } from "../../core/preview";
@@ -182,6 +182,7 @@ export function FlowMap(props: FlowMapProps) {
   const shown = useMemo(() => {
     if (!preview) return layout.nodes;
     const next: Record<string, NodeBox> = {};
+    const kindOf = new Map(doc.activities.map((a) => [a.id, a.kind]));
     for (const [id, node] of Object.entries(layout.nodes)) {
       const after = preview.nextResult.byId[id];
       if (!after) {
@@ -191,7 +192,7 @@ export function FlowMap(props: FlowMapProps) {
       next[id] = {
         ...node,
         x: scale.x(after.es),
-        w: nodeWidth(doc.activities.find((a) => a.id === id)?.kind ?? "task", after, scale),
+        w: nodeWidth(kindOf.get(id) ?? "task", after, scale),
       };
     }
     return next;
@@ -275,7 +276,7 @@ export function FlowMap(props: FlowMapProps) {
   }, [selectedId, edges]);
 
   const phaseColor = new Map(doc.phases.map((p) => [p.id, p.color]));
-  const activityById = new Map(doc.activities.map((a) => [a.id, a]));
+  const activityById = useMemo(() => new Map(doc.activities.map((a) => [a.id, a])), [doc.activities]);
   // 그림은 적어도 보이는 칸만큼 — 남는 가로는 띠를 늘리고, 남는 세로는 마지막 단계 띠가 채운다
   const svgWidth = Math.max(scale.width + 40, viewSize.w - GUTTER_WIDTH);
   const svgHeight = Math.max(layout.height + 16, viewSize.h);
@@ -651,7 +652,7 @@ export function FlowMap(props: FlowMapProps) {
                 key={node.id}
                 node={node}
                 origin={preview && (moved || node.id === preview.activityId) ? base : null}
-                doc={doc}
+                activity={activityById.get(node.id)!}
                 s={after ?? result.byId[node.id]}
                 color={phaseColor.get(node.phaseId) ?? T.ink3}
                 selected={node.id === selectedId}
@@ -756,7 +757,7 @@ interface NodeProps {
   node: NodeBox;
   /** 미리보기 중 원래 자리. 어디서 얼마나 왔는지 점선으로 남긴다. */
   origin: NodeBox | null;
-  doc: CairnDoc;
+  activity: Activity;
   /** 그릴 일정. 미리보기 중이면 후보 일정이다. */
   s: ActivitySchedule;
   color: string;
@@ -788,7 +789,7 @@ interface PointerHandlers {
 function ActivityNode({
   node,
   origin,
-  doc,
+  activity,
   s,
   color,
   name,
@@ -806,7 +807,6 @@ function ActivityNode({
   connectSource = false,
   wireTarget = false,
 }: NodeProps) {
-  const activity = doc.activities.find((a) => a.id === node.id)!;
   const undecided = activity.adoption === "undecided";
   const span = activity.kind === "milestone" ? formatShort(s.es) : `${formatShort(s.es)}–${formatShort(s.ef)}`;
   // 노드 폭은 날짜 그대로라 짧은 활동은 좁다(이슈 #2). 안쪽 장식은 들어갈 때만 그리고,

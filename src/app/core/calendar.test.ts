@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addDays, compareDates } from "./date";
 import {
   advanceWorkdays,
   durationBetween,
@@ -98,6 +99,31 @@ describe("workdaysBetween", () => {
 
   it("순서가 뒤집히면 0", () => {
     expect(workdaysBetween(cal, "2026-09-14", "2026-09-07")).toBe(0);
+  });
+
+  it("하루씩 센 값과 같다 — 주 패턴·휴일(주말에 걸친 것·중복·형식 틀린 것 포함)·연도 경계 (이슈 #6)", () => {
+    const naive = (c: WorkCalendar, from: string, to: string) => {
+      let n = 0;
+      for (let d = from; compareDates(d, to) <= 0; d = addDays(d, 1)) if (isWorkday(c, d)) n++;
+      return n;
+    };
+    const cals: WorkCalendar[] = [
+      cal,
+      withHolidays,
+      { id: "six", weekMask: "1111110", holidays: ["2026-12-25", "2026-12-26", "2026-12-27", "2027-01-01", "2027-01-01"] },
+      { id: "odd", weekMask: "1010101", holidays: ["2026-02-30", "nope", "2025-12-31", "2026-01-05"] },
+      { id: "none", weekMask: "0000000", holidays: [] },
+    ];
+    // 고정 시드 — 실패하면 같은 값으로 다시 돈다
+    let seed = 42;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n);
+    for (const c of cals) {
+      for (let i = 0; i < 200; i++) {
+        const from = addDays("2025-11-01", rand(500));
+        const to = addDays(from, rand(120) - 5);
+        expect(workdaysBetween(c, from, to), `${c.id} ${from}~${to}`).toBe(compareDates(from, to) > 0 ? 0 : naive(c, from, to));
+      }
+    }
   });
 });
 
