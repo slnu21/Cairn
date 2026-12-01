@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { coverage } from "./coverage";
 import { validate } from "./doc";
-import { EQUIPMENT_INTRO_ITEMS } from "./fixtures/equipmentIntro";
 import { schedule } from "./schedule";
 import {
   blankProject,
   instantiateProject,
-  templateItems,
   toProjectTemplate,
   type ProjectTemplate,
 } from "./template";
@@ -27,10 +25,10 @@ describe("내장 템플릿은 전부 성해야 한다", () => {
    * 활동)과 진행 내내 도는 점검만 남긴다.
    */
   const OPEN_ENDS: Record<string, string[]> = {
-    "equipment-intro": ["stabilize"],
-    "system-integration": ["stabilize", "ops-handover"],
+    "equipment-intro": ["handover"],
+    "system-integration": ["stabilize"],
     "new-product": ["mp-gate"],
-    outsourcing: ["weekly", "change-control", "payment", "lessons"],
+    outsourcing: ["payment"],
     poc: ["decision"],
   };
   it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s — 후행 없는 활동은 의도한 것만", (_name, template) => {
@@ -96,9 +94,8 @@ describe("instantiateProject", () => {
   it("필수는 채택으로, 권장·조건부는 미결정으로 시작한다", () => {
     // 정하지 않은 것을 정한 척하지 않는다 — 그게 이 도구의 요지다
     const byId = new Map(doc.activities.map((a) => [a.id, a]));
-    expect(byId.get("kickoff")?.adoption).toBe("adopted");
-    expect(byId.get("tech-scan")?.adoption).toBe("undecided"); // 권장
-    expect(byId.get("feasibility")?.adoption).toBe("undecided"); // 조건부
+    expect(byId.get("requirements")?.adoption).toBe("adopted");
+    expect(byId.get("customs")?.adoption).toBe("undecided"); // 조건부
   });
 
   it("처음부터 결정할 것이 남아 있다", () => {
@@ -109,7 +106,7 @@ describe("instantiateProject", () => {
 
   it("게이트 조건이 따라온다", () => {
     const gate = doc.gates.find((g) => g.activityId === "contract");
-    expect(gate?.criteria.map((c) => c.text)).toContain("견적 3개사 이상 접수");
+    expect(gate?.criteria.map((c) => c.text)).toContain("견적 비교표");
     expect(gate?.criteria.every((c) => c.required && !c.done)).toBe(true);
   });
 
@@ -161,7 +158,7 @@ describe("toProjectTemplate — 지금 프로젝트를 템플릿으로", () => {
     const manufacture = back.items.find((i) => i.id === "manufacture")!;
     expect(manufacture.duration).toBe(42);
     expect(manufacture.basis).toBe("calendardays");
-    expect(back.items.find((i) => i.id === "contract")?.gate).toContain("견적 3개사 이상 접수");
+    expect(back.items.find((i) => i.id === "contract")?.gate).toContain("견적 비교표");
   });
 
   it("다시 인스턴스로 만들면 같은 모양이 나온다", () => {
@@ -198,10 +195,15 @@ describe("toProjectTemplate — 지금 프로젝트를 템플릿으로", () => {
   });
 });
 
-describe("픽스처와 내장 템플릿이 어긋나지 않는다", () => {
-  it("항목이 같다(뼈대 — 지식은 픽스처에 없다)", () => {
-    const bare = templateItems(EQUIPMENT_INTRO_TEMPLATE).map(({ id, phaseId, name, requirement }) => ({ id, phaseId, name, requirement }));
-    expect(bare).toEqual(EQUIPMENT_INTRO_ITEMS);
+/**
+ * 내장 템플릿은 간소하게 둔다(2026-12-01 사용자 피드백: "너무 많으니까 오히려 확인하고 이해하기 어렵다 —
+ * 필요한 걸 직접 추가하도록"). 늘리고 싶어지면 이 시험이 먼저 묻는다 — 항목은 프로젝트에서 더한다.
+ */
+describe("내장 템플릿은 간소하다", () => {
+  it.each(BUILT_IN_TEMPLATES.map((t) => [t.name, t] as const))("%s — 항목 15개 이하·단계 4개 이하·조건부 2개 이하", (_name, template) => {
+    expect(template.items.length).toBeLessThanOrEqual(15);
+    expect(template.phases.length).toBeLessThanOrEqual(4);
+    expect(template.items.filter((i) => i.requirement === "conditional").length).toBeLessThanOrEqual(2);
   });
 });
 
