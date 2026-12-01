@@ -607,6 +607,23 @@ test("지도는 인쇄에서 가로 한 장에 단독으로 앉는다", async ({
   expect(boxes[0], "첫 장이 A4 세로(595x842pt)가 아니다").toEqual({ w: 595, h: 842 });
 });
 
+test("⋯ 메뉴는 파일·계획·내보내기 세 묶음이고, 그림은 한 줄에 복사·저장이다 (이슈 #5)", async ({ page }) => {
+  await fileMenu(page);
+  const menu = page.getByRole("menu");
+  for (const g of ["파일", "계획", "내보내기"]) await expect(menu.getByRole("group", { name: g })).toBeVisible();
+  const out = menu.getByRole("group", { name: "내보내기" });
+  for (const name of ["엑셀 WBS (xlsx)", "엑셀용 표 (CSV)", "일정표 그림 복사", "일정표 그림 저장 (PNG)", "흐름도 그림 복사", "흐름도 그림 저장 (PNG)"]) {
+    await expect(out.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  }
+  // 같은 그림의 복사·저장은 한 줄에 있다
+  const copy = await out.getByRole("menuitem", { name: "일정표 그림 복사", exact: true }).boundingBox();
+  const save = await out.getByRole("menuitem", { name: "일정표 그림 저장 (PNG)", exact: true }).boundingBox();
+  expect(Math.abs(copy!.y - save!.y)).toBeLessThan(2);
+  // 화면 안에 다 들어온다
+  const box = await menu.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+});
+
 test("내보내기 메뉴는 바깥을 누르면 닫힌다", async ({ page }) => {
   const menu = page.getByRole("menu");
   await openExport(page);
