@@ -140,6 +140,9 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
     scrolled.current = true;
   }, [scale, today]);
 
+  // 줄마다 find 로 찾으면 활동 수의 제곱이다 — 끄는 동안 날이 바뀔 때마다 다시 그린다(이슈 #6)
+  const activityById = useMemo(() => new Map(doc.activities.map((a) => [a.id, a])), [doc.activities]);
+  const phaseById = useMemo(() => new Map(doc.phases.map((p) => [p.id, p])), [doc.phases]);
   const rows: Array<{ kind: "phase"; id: string; name: string; color: string } | { kind: "activity"; id: string }> = [];
   // 단계 → 시작일 순(`core/planOrder`) — 표·CSV·엑셀과 같은 순서
   for (const { phase, ids } of planGroups(doc, result)) {
@@ -263,9 +266,9 @@ export function Timeline({ doc, result, pxPerDay, today, selectedId, onSelect, o
           );
         }
 
-        const activity = doc.activities.find((a) => a.id === row.id)!;
+        const activity = activityById.get(row.id)!;
         const s = result.byId[row.id];
-        const phase = doc.phases.find((p) => p.id === activity.phaseId)!;
+        const phase = phaseById.get(activity.phaseId)!;
         const undecided = activity.adoption === "undecided";
 
         // 끌리는 중이면 **요청한 자리가 아니라 실제로 앉는 자리**를 그린다.
