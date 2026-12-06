@@ -4,6 +4,10 @@
 
 프로젝트를 할 일 목록이 아니라 **업무 프레임워크**로 관리하는 계획 도구
 
+[**브라우저에서 바로 써 보기(베타)**](https://cairn.ondolworks.com) · [**내려받기(GitHub 릴리스)**](https://github.com/slnu21/Cairn/releases/latest) · Windows 10/11 · 오프라인 · MIT
+
+<img src=".github/screenshots/checklist.png" alt="점검 화면 — 표준 항목 13개 중 결정하지 않은 '환경안전 검토' 하나가 맨 위에 남아 있다" width="860">
+
 </div>
 
 ## 왜
@@ -46,6 +50,8 @@ Cairn은 그 프레임워크를 데이터로 만듭니다. 템플릿이 단계·
 - **실적** — 활동에 착수·종료 실적 두 날짜를 적으면 계획을 덮습니다. 늦게 시작한 만큼 후행이 밀리고, 끝난 활동은 임계경로에서 빠집니다. 진척률·공수·타임시트는 없습니다. 템플릿으로 저장할 때 실제 걸린 날수를 기본 소요로 쓸 수 있습니다.
 - **현황판** — 폴더를 지정하거나 파일을 여러 개 골라 프로젝트 여러 개를 한 표에 놓습니다(종료 예정 · 기준 대비 · 미정 · 지연 · 게이트 미충족 · 다음 착수 기한). 읽기만 하고, 행을 누르면 그 파일을 엽니다 — 1 파일 = 1 프로젝트는 그대로입니다. 못 읽는 파일도 한 줄로 보입니다.
 
+<img src=".github/screenshots/gantt.png" alt="일정표 — 단계별 색 막대, 오늘 선, 여유일과 실적 표시" width="860">
+
 ## 에이전트와 함께 쓰기
 
 프로젝트 하나가 JSON 파일 하나라서, Claude Code 같은 코딩 에이전트가 기획서를 읽고 초안을 만들거나 회의록으로 실적을 갱신할 수 있습니다.
@@ -86,6 +92,10 @@ MIT © 2026 slnu21
 
 A planning tool that manages a project as a **work framework**, not a to-do list
 
+[**Try it in your browser (beta, Korean UI)**](https://cairn.ondolworks.com) · [**Download (GitHub Releases)**](https://github.com/slnu21/Cairn/releases/latest) · Windows 10/11 · offline · MIT
+
+<img src=".github/screenshots/checklist.png" alt="Checklist view — of 13 standard items, the one left undecided ('safety review') stays pinned at the top" width="860">
+
 </div>
 
 ## Why
@@ -125,6 +135,8 @@ Download a zip from [Releases](https://github.com/slnu21/Cairn/releases), unpack
 - **Baseline** — freeze the current plan and compare against it: what slipped, by how many working days, what was added, what dropped out. Inputs are frozen, not dates, so the comparison is recomputed the same way every time.
 - **Actuals** — two dates per activity, actual start and actual finish, override the plan: successors move with reality and finished activities leave the critical path. No percent-complete, no timesheets. Saving a template can take measured durations as defaults.
 - **Board** — point at a folder or pick several files and see every project in one table (finish, vs. baseline, undecided, late, unmet gates, next latest start). Read-only: click a row to open that file — one file is still one project. Files that cannot be read show up as a row, not as a silent gap.
+
+<img src=".github/screenshots/gantt.png" alt="Gantt view — phase-colored bars, today line, float and actuals" width="860">
 
 ## Using it with an AI agent
 
