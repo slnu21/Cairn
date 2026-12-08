@@ -1,9 +1,9 @@
 # 개인정보 처리방침 / Privacy Policy
 
 - **제품 / Product:** Cairn (Windows 데스크톱 앱 · 웹판 cairn.ondolworks.com · 에이전트용 CLI)
-- **시행일 / Effective date:** 2026-11-28
+- **시행일 / Effective date:** 2026-12-08
 - **게시자 / Publisher:** `SlnU`
-- **문의 / Contact:** `raltlsdn@naver.com`
+- **문의 / Contact:** `cairn@ondolworks.com`
 
 ---
 
@@ -53,7 +53,7 @@
 외부와 통신하거나 위에 적지 않은 파일에 쓰는 기능을 도입할 경우, 본 방침을 사전에 갱신하고 릴리스 노트 또는 스토어 페이지에서 고지합니다.
 
 ### 11. 문의
-개인정보 관련 문의는 `raltlsdn@naver.com` 로 연락 주시기 바랍니다.
+개인정보 관련 문의는 `cairn@ondolworks.com` 로 연락 주시기 바랍니다.
 
 ---
 
@@ -103,4 +103,4 @@ Because the App collects no personal information, it collects none from anyone, 
 If we add any feature that communicates externally or writes to files not described above, we will update this policy in advance and announce it in the release notes or on the Store page.
 
 ### 11. Contact
-For privacy questions, contact `raltlsdn@naver.com`.
+For privacy questions, contact `cairn@ondolworks.com`.
