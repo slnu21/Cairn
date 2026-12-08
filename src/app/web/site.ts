@@ -8,6 +8,7 @@ import { REQUIREMENT_LABEL } from "../core/labels";
 import { schedule } from "../core/schedule";
 import { instantiateProject, type ProjectTemplate } from "../core/template";
 import { BUILT_IN_TEMPLATES } from "../core/templates";
+import { CONTACT_EMAIL, mailto } from "./contact";
 import { APP_COPY, TEMPLATE_COPY } from "./siteCopy";
 
 export const SITE_URL = "https://cairn.ondolworks.com";
@@ -176,8 +177,10 @@ function templateCards(except?: string): string {
   return `<ul class="tpl-cards">${items.join("")}</ul>`;
 }
 
+/** 바닥글 — 허브 · 문의(앱 전용 메일, [Cairn] 말머리) · 형제 앱. 메일 앱이 없는 사람도 옮겨 적게 주소를 글자로 보인다 */
 function footer(): string {
-  return `<footer class="site-foot"><p><a href="${HUB_URL}/ko/">${esc(APP_COPY.footer)}</a></p><p><a href="https://archy.ondolworks.com/ko/">Archyscape</a> · <a href="https://timer.ondolworks.com/ko/">Pulsar Timer</a> · <a href="https://md.ondolworks.com/ko/">README.md</a></p></footer>`;
+  const contact = `<a class="contact" href="${esc(mailto(APP_COPY.contactSubject))}">${esc(APP_COPY.contact)} ${esc(CONTACT_EMAIL)}</a>`;
+  return `<footer class="site-foot"><p><a href="${HUB_URL}/ko/">${esc(APP_COPY.footer)}</a> · ${contact}</p><p><a href="https://archy.ondolworks.com/ko/">Archyscape</a> · <a href="https://timer.ondolworks.com/ko/">Pulsar Timer</a> · <a href="https://md.ondolworks.com/ko/">README.md</a></p></footer>`;
 }
 
 /** 앱 페이지(/) — Vite 가 만든 index.html 을 틀로. 앱은 첫 화면, 소개는 스크롤 아래 본문(검색에 보이는 글). */

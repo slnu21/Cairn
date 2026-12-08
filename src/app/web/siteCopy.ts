@@ -58,6 +58,9 @@ export const APP_COPY = {
   houseTitle: "Archyscape — 인프라 아키텍처를 레이어로",
   houseDesc: "건물·장비·가상화·서비스를 같은 좌표의 레이어로 겹쳐 그리고, 장애 영향과 흐름을 봅니다.",
   footer: "Ondol Works — 곁에서 조용히 데우는 로컬 도구",
+  /** 바닥글 문의 링크 글자와 메일 제목(말머리는 contact.mailto 가 붙인다) */
+  contact: "문의",
+  contactSubject: "문의",
   beta: "베타",
 };
 

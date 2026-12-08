@@ -36,7 +36,7 @@ test("템플릿 페이지 → 이 템플릿으로 시작 → 그 템플릿이 �
   await page.goto("/templates/poc/");
   await expect(page.locator("h1")).toHaveText("기술 검증(PoC) 진행 절차와 체크리스트");
   await expect(page.locator(".items h4").first()).toBeVisible();
-  await expect(page.getByText("해당: 사내 데이터를 외부(업체·클라우드)로 내보낼 때")).toBeVisible();
+  await expect(page.getByText("해당: 외부 솔루션이나 업체 기술을 시험할 때")).toBeVisible();
 
   await page.getByRole("link", { name: "이 템플릿으로 시작 →" }).first().click();
   const dialog = page.getByRole("dialog");
@@ -46,8 +46,8 @@ test("템플릿 페이지 → 이 템플릿으로 시작 → 그 템플릿이 �
   await dialog.getByPlaceholder("예: B라인 검사기 도입").fill("비전 AI PoC");
   await dialog.getByRole("button", { name: "만들기" }).click();
   await expect(page.getByRole("tab", { name: /^점검[A-Z]/ })).toHaveAttribute("aria-selected", "true");
-  // 템플릿 지식이 점검 표에 보인다
-  await expect(page.getByText(/시작 전에 합격선을 숫자로 정한다/)).toBeVisible();
+  // 템플릿 지식이 점검 표에 보인다(미정이 남은 단계만 펼쳐진다 — 준비 단계의 요령)
+  await expect(page.getByText(/반출 승인을 먼저 받는다/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -82,6 +82,17 @@ test("CSP 아래서도 엑셀 WBS 와 일정표·흐름도 그림이 내려받�
     expect([...png.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   }
   expect(errors).toEqual([]);
+});
+
+test("바닥글 — 앱·템플릿 페이지에 문의 메일 링크([Cairn] 말머리)", async ({ page }) => {
+  for (const path of ["/", "/templates/poc/"]) {
+    await page.goto(path);
+    const link = page.locator("footer.site-foot").getByRole("link", { name: /^문의 cairn@ondolworks\.com$/ });
+    await expect(link, path).toBeVisible();
+    const href = (await link.getAttribute("href"))!;
+    expect(href.startsWith("mailto:cairn@ondolworks.com?"), path).toBe(true);
+    expect(new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("subject")).toBe("[Cairn] 문의");
+  }
 });
 
 test("없는 주소는 404 페이지", async ({ page }) => {

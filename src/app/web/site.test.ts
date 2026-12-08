@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_TEMPLATES } from "../core/templates";
 import { allPaths, appLd, CSP, fileOf, ldScript, OG_IMAGE, headersFile, render404, renderAppPage, renderTemplatePage, robotsTxt, siteCss, SITE_URL, sitemapXml, TEMPLATE_IDS, templatePath, templateStats } from "./site";
-import { TEMPLATE_COPY } from "./siteCopy";
+import { CONTACT_EMAIL, mailto } from "./contact";
+import { APP_COPY, TEMPLATE_COPY } from "./siteCopy";
 
 const TPL = `<!doctype html>
 <html lang="ko">
@@ -149,6 +150,18 @@ describe("웹판 정적 사이트 — 페이지", () => {
       expect(s.items).toBe(t.items.length);
       expect(s.weeks, t.id).toBeGreaterThan(2);
       expect(s.weeks, t.id).toBeLessThan(80);
+    }
+  });
+
+  it("바닥글 — 앱·템플릿 페이지 모두 문의 mailto(앱 전용 주소, [Cairn] 말머리)와 허브 링크", () => {
+    const href = `href="${mailto(APP_COPY.contactSubject).replace(/&/g, "&amp;")}"`;
+    expect(href).toContain(`mailto:${CONTACT_EMAIL}?subject=`);
+    for (const html of [renderAppPage(TPL), ...TEMPLATE_IDS.map(renderTemplatePage)]) {
+      const foot = html.slice(html.indexOf('<footer class="site-foot">'));
+      expect(foot).toContain(href);
+      expect(foot).toContain(`>${APP_COPY.contact} ${CONTACT_EMAIL}</a>`);
+      expect(foot).toContain('href="https://ondolworks.com/ko/"');
+      expect(html).not.toContain("raltlsdn");
     }
   });
 
